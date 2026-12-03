@@ -1,0 +1,50 @@
+[package]
+name = "magic_channels"
+version = "0.1.0"
+description = "Send email, WhatsApp and chat messages through interchangeable providers: one trait per channel, each provider a cargo feature, every send bounded by a timeout and every failure told apart as worth retrying or not"
+keywords = ["email", "whatsapp", "messaging", "notifications", "chat"]
+categories = ["email", "network-programming", "api-bindings"]
+edition = "2021"
+rust-version = "1.85"
+resolver = "3"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rsansores/magic_channels"
+authors = ["Ricardo Sansores <ricardo@ssf.mx>"]
+readme = "README.md"
+documentation = "https://docs.rs/magic_channels"
+exclude = [".github/", "scripts/", "deny.toml"]
+
+[dependencies]
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+thiserror = "2"
+uuid = { version = "1", optional = true }
+
+[features]
+# Email through Zoho (ZeptoMail or Zoho CPaaS) and WhatsApp through Zoho CPaaS.
+zoho = ["dep:reqwest", "dep:serde_json", "dep:uuid"]
+# WhatsApp through Meta's WhatsApp Cloud API, and its template catalogue.
+meta = ["dep:reqwest", "dep:serde", "dep:serde_json"]
+# Chat posts to a Mattermost channel.
+mattermost = ["dep:reqwest", "dep:serde_json"]
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+
+[[example]]
+name = "zoho_mail"
+required-features = ["zoho"]
+
+[[example]]
+name = "meta_whatsapp"
+required-features = ["meta"]
+
+[[example]]
+name = "mattermost"
+required-features = ["mattermost"]
+
+[package.metadata.docs.rs]
+all-features = true

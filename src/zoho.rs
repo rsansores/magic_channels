@@ -1,0 +1,355 @@
+//! Zoho: email through ZeptoMail or Zoho CPaaS, at `POST {url}/v1.1/email`,
+//! and WhatsApp through Zoho CPaaS, at `POST {url}/v1.1/whatsapp`; both
+//! authorised with `Authorization: Zoho-enczapikey <key>`, one key and one
+//! host per channel.
+//!
+//! ```no_run
+//! use magic_channels::zoho::ZohoMail;
+//! use magic_channels::{Body, Mailer, Message};
+//!
+//! # async fn run() -> Result<(), magic_channels::SendError> {
+//! let mailer = ZohoMail::builder("<the agent's API key>", "notices@example.com")
+//!     .from_name("Example notices")
+//!     .build()?;
+//! let message = Message::new(
+//!     "ana@example.com",
+//!     Body::text("Hello {{name}}").subject("Welcome"),
+//! )
+//! .with("name", "Ana");
+//! mailer.send(&message).await?;
+//! # Ok(())
+//! # }
+//! ```
+
+use crate::http::{base_url, client, exchange, required, start_of, Secret, DEFAULT_TIMEOUT};
+use crate::{Content, Mailer, Message, SendError, Template, WhatsApp};
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use std::time::Duration;
+
+/// Where Zoho takes email and WhatsApp unless told: Zoho CPaaS, US data
+/// center. ZeptoMail is `https://api.zeptomail.com`; another data center has
+/// its own host.
+pub const DEFAULT_URL: &str = "https://cpaas.zoho.com";
+
+/// Email through Zoho: a [`Mailer`].
+#[derive(Debug, Clone)]
+pub struct ZohoMail {
+    http: reqwest::Client,
+    url: String,
+    key: Secret,
+    from: String,
+    from_name: Option<String>,
+}
+
+/// How a [`ZohoMail`] is made.
+#[derive(Debug)]
+pub struct ZohoMailBuilder {
+    key: Secret,
+    from: String,
+    from_name: Option<String>,
+    url: String,
+    timeout: Duration,
+}
+
+impl ZohoMail {
+    /// A mailer sending from the address `from` with the email agent's
+    /// `api_key`, at [`DEFAULT_URL`] and [`DEFAULT_TIMEOUT`] unless told.
+    pub fn builder(api_key: impl Into<String>, from: impl Into<String>) -> ZohoMailBuilder {
+        ZohoMailBuilder {
+            key: Secret::new(api_key.into()),
+            from: from.into(),
+            from_name: None,
+            url: DEFAULT_URL.into(),
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+}
+
+impl ZohoMailBuilder {
+    /// The name the mail is from, beside its address.
+    pub fn from_name(mut self, name: impl Into<String>) -> Self {
+        self.from_name = Some(name.into());
+        self
+    }
+
+    /// Where Zoho takes email: Zoho CPaaS or the ZeptoMail API, of the data
+    /// center the key belongs to.
+    pub fn url(mut self, url: impl Into<String>) -> Self {
+        self.url = url.into();
+        self
+    }
+
+    /// How long a send waits for Zoho before it gives up.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The mailer, or [`SendError::NotConfigured`] naming what it lacks.
+    pub fn build(self) -> Result<ZohoMail, SendError> {
+        Ok(ZohoMail {
+            http: client(self.timeout)?,
+            url: base_url(self.url, "the Zoho email URL")?,
+            key: self.key.required("the Zoho email API key")?,
+            from: required(self.from, "the email sender")?,
+            from_name: self.from_name,
+        })
+    }
+}
+
+#[async_trait]
+impl Mailer for ZohoMail {
+    async fn send(&self, message: &Message) -> Result<(), SendError> {
+        let body = mail_body(&self.from, self.from_name.as_deref(), message)?;
+        post(
+            &self.http,
+            &format!("{}/v1.1/email", self.url),
+            &self.key,
+            body,
+        )
+        .await
+    }
+}
+
+/// WhatsApp through Zoho CPaaS, from an approved template: a [`WhatsApp`].
+#[derive(Debug, Clone)]
+pub struct ZohoWhatsApp {
+    http: reqwest::Client,
+    url: String,
+    key: Secret,
+    from: String,
+}
+
+/// How a [`ZohoWhatsApp`] is made.
+#[derive(Debug)]
+pub struct ZohoWhatsAppBuilder {
+    key: Secret,
+    from: String,
+    url: String,
+    timeout: Duration,
+}
+
+impl ZohoWhatsApp {
+    /// A sender from the WhatsApp number `from` with the WhatsApp agent's
+    /// `api_key`, at [`DEFAULT_URL`] and [`DEFAULT_TIMEOUT`] unless told.
+    pub fn builder(api_key: impl Into<String>, from: impl Into<String>) -> ZohoWhatsAppBuilder {
+        ZohoWhatsAppBuilder {
+            key: Secret::new(api_key.into()),
+            from: from.into(),
+            url: DEFAULT_URL.into(),
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+}
+
+impl ZohoWhatsAppBuilder {
+    /// Where Zoho CPaaS takes WhatsApp, by data center.
+    pub fn url(mut self, url: impl Into<String>) -> Self {
+        self.url = url.into();
+        self
+    }
+
+    /// How long a send waits for Zoho before it gives up.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The sender, or [`SendError::NotConfigured`] naming what it lacks.
+    pub fn build(self) -> Result<ZohoWhatsApp, SendError> {
+        Ok(ZohoWhatsApp {
+            http: client(self.timeout)?,
+            url: base_url(self.url, "the Zoho WhatsApp URL")?,
+            key: self.key.required("the Zoho WhatsApp API key")?,
+            from: required(self.from, "the WhatsApp sender")?,
+        })
+    }
+}
+
+#[async_trait]
+impl WhatsApp for ZohoWhatsApp {
+    /// Sends the message's template, each variable it uses in the merge info
+    /// by name. A template named by its key (a UUID) goes as `template_key`,
+    /// any other as `template_alias`. Zoho CPaaS sends templates only: a body
+    /// is [`SendError::Invalid`].
+    async fn send(&self, message: &Message) -> Result<(), SendError> {
+        let Content::Template(template) = &message.content else {
+            return Err(SendError::Invalid(
+                "Zoho CPaaS sends WhatsApp templates only".into(),
+            ));
+        };
+        let body = whatsapp_body(&self.from, template, message)?;
+        post(
+            &self.http,
+            &format!("{}/v1.1/whatsapp", self.url),
+            &self.key,
+            body,
+        )
+        .await
+    }
+}
+
+async fn post(
+    http: &reqwest::Client,
+    url: &str,
+    key: &Secret,
+    body: Value,
+) -> Result<(), SendError> {
+    let request = http
+        .post(url)
+        .header("Authorization", format!("Zoho-enczapikey {}", key.expose()))
+        .json(&body);
+    exchange(request, start_of).await.map(drop)
+}
+
+fn mail_body(from: &str, from_name: Option<&str>, message: &Message) -> Result<Value, SendError> {
+    let Content::Body(body) = &message.content else {
+        return Err(SendError::Invalid(
+            "a Zoho mail is a body, not a template".into(),
+        ));
+    };
+    let body = body.render(&message.variables)?;
+    let subject = body
+        .subject
+        .ok_or_else(|| SendError::Invalid("a mail needs a subject".into()))?;
+    let mut sender = json!({ "address": from });
+    if let Some(name) = from_name {
+        sender["name"] = json!(name);
+    }
+    let mut mail = json!({
+        "from": sender,
+        "to": [{ "email_address": { "address": message.recipient()? } }],
+        "subject": subject,
+        "textbody": body.text,
+    });
+    if let Some(html) = body.html {
+        mail["htmlbody"] = json!(html);
+    }
+    Ok(mail)
+}
+
+fn whatsapp_body(from: &str, template: &Template, message: &Message) -> Result<Value, SendError> {
+    let merge_info: serde_json::Map<String, Value> = message
+        .values_for(template)?
+        .into_iter()
+        .map(|(name, value)| (name, Value::String(value)))
+        .collect();
+    let by = if uuid::Uuid::parse_str(&template.name).is_ok() {
+        "template_key"
+    } else {
+        "template_alias"
+    };
+    Ok(json!({
+        "from": from,
+        "to": message.recipient()?,
+        by: template.name,
+        "merge_info": merge_info,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Body;
+
+    fn notice(template: &str) -> Message {
+        Message::new(
+            "+15550100",
+            Template::new(template).uses(["account", "date"]),
+        )
+        .with("notice", "suspension")
+        .with("account", "ACME")
+        .with("product", "Widgets")
+        .with("date", "2026-12-15")
+        .with("date_label", "suspension date")
+    }
+
+    #[test]
+    fn a_template_goes_by_key_or_by_alias_with_its_variables_by_name() {
+        let message = notice("d0109d00-b191-11f1-95b1-aaa8828ce996");
+        let Content::Template(template) = &message.content else {
+            unreachable!()
+        };
+        let by_key = whatsapp_body("+15550142", template, &message).unwrap();
+        assert_eq!(
+            by_key["template_key"],
+            "d0109d00-b191-11f1-95b1-aaa8828ce996"
+        );
+        assert_eq!(
+            by_key["merge_info"],
+            json!({ "account": "ACME", "date": "2026-12-15" })
+        );
+        let message = notice("account_notice");
+        let Content::Template(template) = &message.content else {
+            unreachable!()
+        };
+        let by_alias = whatsapp_body("+15550142", template, &message).unwrap();
+        assert_eq!(by_alias["template_alias"], "account_notice");
+        assert!(by_alias.get("template_key").is_none());
+    }
+
+    #[test]
+    fn a_template_variable_the_message_lacks_is_refused_before_sending() {
+        let message = Message::new("+15550100", Template::new("t").uses(["date"]));
+        let Content::Template(template) = &message.content else {
+            unreachable!()
+        };
+        let err = whatsapp_body("+15550142", template, &message).unwrap_err();
+        assert_eq!(err, SendError::Invalid("no value for `date`".into()));
+    }
+
+    #[test]
+    fn a_mail_is_its_rendered_body_from_the_sender() {
+        let message = Message::new(
+            "ana@example.com",
+            Body::text("Hi {{name}}")
+                .subject("For {{name}}")
+                .html("<b>{{name}}</b>"),
+        )
+        .with("name", "Ana");
+        let mail = mail_body("notices@example.com", Some("Notices"), &message).unwrap();
+        assert_eq!(
+            mail,
+            json!({
+                "from": { "address": "notices@example.com", "name": "Notices" },
+                "to": [{ "email_address": { "address": "ana@example.com" } }],
+                "subject": "For Ana",
+                "textbody": "Hi Ana",
+                "htmlbody": "<b>Ana</b>",
+            })
+        );
+    }
+
+    #[test]
+    fn a_mail_without_a_subject_or_as_a_template_is_invalid() {
+        let no_subject = Message::new("ana@example.com", Body::text("Hi"));
+        assert!(matches!(
+            mail_body("a@example.com", None, &no_subject),
+            Err(SendError::Invalid(_))
+        ));
+        let template = Message::new("ana@example.com", Template::new("t"));
+        assert!(matches!(
+            mail_body("a@example.com", None, &template),
+            Err(SendError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn a_provider_lacking_a_secret_or_a_sender_is_not_built() {
+        let err = ZohoMail::builder("", "a@example.com").build().unwrap_err();
+        assert_eq!(
+            err,
+            SendError::NotConfigured("the Zoho email API key is not set".into())
+        );
+        let err = ZohoWhatsApp::builder("key", " ").build().unwrap_err();
+        assert_eq!(
+            err,
+            SendError::NotConfigured("the WhatsApp sender is not set".into())
+        );
+        let builder = ZohoMail::builder("s3cr3t", "a@example.com");
+        assert!(!format!("{builder:?}").contains("s3cr3t"));
+        let mailer = builder.build().unwrap();
+        assert!(!format!("{mailer:?}").contains("s3cr3t"));
+    }
+}

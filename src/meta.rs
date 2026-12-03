@@ -1,0 +1,458 @@
+//! Meta's WhatsApp Cloud API: `POST /{phone-number-id}/messages`, and the
+//! business account's templates at `/{business-account-id}/message_templates`;
+//! bearer-authorised.
+//!
+//! ```no_run
+//! use magic_channels::meta::MetaWhatsApp;
+//! use magic_channels::{Message, Template, WhatsApp};
+//!
+//! # async fn run() -> Result<(), magic_channels::SendError> {
+//! let whatsapp = MetaWhatsApp::builder("<access token>", "<phone number id>").build()?;
+//! let message = Message::new(
+//!     "+15550100",
+//!     Template::new("order_ready").language("en_US").uses(["order"]),
+//! )
+//! .with("order", "A-1042");
+//! whatsapp.send(&message).await?;
+//! # Ok(())
+//! # }
+//! ```
+
+use crate::http::{base_url, client, exchange, required, start_of, Secret, DEFAULT_TIMEOUT};
+use crate::{
+    Category, Content, Message, NewTemplate, RemoteTemplate, SendError, Template, TemplateCatalog,
+    WhatsApp,
+};
+use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+
+/// The Graph API the WhatsApp Cloud API is reached through unless told.
+pub const DEFAULT_GRAPH_URL: &str = "https://graph.facebook.com/v21.0";
+
+/// The most pages of templates a [`TemplateCatalog::list`] reads: an account
+/// holds at most a few hundred, so the bound only keeps a cursor that loops
+/// from holding the caller.
+const MOST_PAGES: usize = 50;
+
+/// WhatsApp through Meta's Cloud API: a [`WhatsApp`], and the
+/// [`TemplateCatalog`] of its business account when it is given one.
+#[derive(Debug, Clone)]
+pub struct MetaWhatsApp {
+    http: reqwest::Client,
+    graph_url: String,
+    token: Secret,
+    phone_number_id: String,
+    business_account_id: Option<String>,
+}
+
+/// How a [`MetaWhatsApp`] is made.
+#[derive(Debug)]
+pub struct MetaWhatsAppBuilder {
+    token: Secret,
+    phone_number_id: String,
+    business_account_id: Option<String>,
+    graph_url: String,
+    timeout: Duration,
+}
+
+impl MetaWhatsApp {
+    /// A sender from the phone number `phone_number_id` with the access
+    /// `token`, at [`DEFAULT_GRAPH_URL`] and [`DEFAULT_TIMEOUT`] unless told.
+    pub fn builder(
+        token: impl Into<String>,
+        phone_number_id: impl Into<String>,
+    ) -> MetaWhatsAppBuilder {
+        MetaWhatsAppBuilder {
+            token: Secret::new(token.into()),
+            phone_number_id: phone_number_id.into(),
+            business_account_id: None,
+            graph_url: DEFAULT_GRAPH_URL.into(),
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+}
+
+impl MetaWhatsAppBuilder {
+    /// The WhatsApp Business Account whose templates the
+    /// [`TemplateCatalog`] lists and creates.
+    pub fn business_account(mut self, id: impl Into<String>) -> Self {
+        self.business_account_id = Some(id.into());
+        self
+    }
+
+    /// The Graph API, with its version (`https://graph.facebook.com/v21.0`).
+    pub fn graph_url(mut self, url: impl Into<String>) -> Self {
+        self.graph_url = url.into();
+        self
+    }
+
+    /// How long a request waits for Meta before it gives up.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The sender, or [`SendError::NotConfigured`] naming what it lacks.
+    pub fn build(self) -> Result<MetaWhatsApp, SendError> {
+        Ok(MetaWhatsApp {
+            http: client(self.timeout)?,
+            graph_url: base_url(self.graph_url, "the Graph API URL")?,
+            token: self.token.required("the WhatsApp access token")?,
+            phone_number_id: required(self.phone_number_id, "the WhatsApp phone number id")?,
+            business_account_id: self
+                .business_account_id
+                .map(|id| required(id, "the WhatsApp Business Account"))
+                .transpose()?,
+        })
+    }
+}
+
+impl MetaWhatsApp {
+    fn account(&self) -> Result<&str, SendError> {
+        self.business_account_id.as_deref().ok_or_else(|| {
+            SendError::NotConfigured("the WhatsApp Business Account is not set".into())
+        })
+    }
+
+    async fn exchange(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, SendError> {
+        exchange(request.bearer_auth(self.token.expose()), said).await
+    }
+}
+
+#[async_trait]
+impl WhatsApp for MetaWhatsApp {
+    /// Sends the message's template, each variable it uses given by name
+    /// (or by position, for a template whose variables are numbers); or its
+    /// body as text, which Meta delivers only inside a conversation the
+    /// recipient opened in the last 24 hours.
+    async fn send(&self, message: &Message) -> Result<(), SendError> {
+        let body = send_body(message)?;
+        let url = format!("{}/{}/messages", self.graph_url, self.phone_number_id);
+        self.exchange(self.http.post(url).json(&body))
+            .await
+            .map(drop)
+    }
+}
+
+#[async_trait]
+impl TemplateCatalog for MetaWhatsApp {
+    /// Every template of the business account, page after page.
+    async fn list(&self) -> Result<Vec<RemoteTemplate>, SendError> {
+        let mut next = Some(format!(
+            "{}/{}/message_templates?fields=id,name,language,status,category,components,rejected_reason&limit=100",
+            self.graph_url,
+            self.account()?
+        ));
+        let mut all = Vec::new();
+        for _ in 0..MOST_PAGES {
+            let Some(url) = next.take() else { break };
+            let page: Page = self
+                .exchange(self.http.get(url))
+                .await?
+                .json()
+                .await
+                .map_err(unreadable)?;
+            all.extend(page.data.into_iter().map(TemplateRow::remote));
+            next = page.paging.and_then(|p| p.next);
+        }
+        Ok(all)
+    }
+
+    /// Submits `template`, with named variables, to the business account
+    /// for approval.
+    async fn create(&self, template: NewTemplate) -> Result<RemoteTemplate, SendError> {
+        let url = format!("{}/{}/message_templates", self.graph_url, self.account()?);
+        let created: Created = self
+            .exchange(self.http.post(url).json(&create_body(&template)))
+            .await?
+            .json()
+            .await
+            .map_err(unreadable)?;
+        Ok(RemoteTemplate {
+            id: created.id,
+            name: template.name,
+            language: template.language,
+            status: created.status.unwrap_or_else(|| "PENDING".into()),
+            category: created.category,
+            body: template.body,
+            rejected_reason: None,
+        })
+    }
+}
+
+fn unreadable(e: reqwest::Error) -> SendError {
+    SendError::Unreachable(e.without_url().to_string())
+}
+
+/// The request that sends `message`.
+fn send_body(message: &Message) -> Result<Value, SendError> {
+    let to = message.recipient()?.trim_start_matches('+');
+    match &message.content {
+        Content::Template(template) => Ok(json!({
+            "messaging_product": "whatsapp",
+            "to": to,
+            "type": "template",
+            "template": template_part(template, message)?,
+        })),
+        Content::Body(body) => Ok(json!({
+            "messaging_product": "whatsapp",
+            "to": to,
+            "type": "text",
+            "text": { "body": body.render(&message.variables)?.text },
+        })),
+    }
+}
+
+fn template_part(template: &Template, message: &Message) -> Result<Value, SendError> {
+    let language = template
+        .language
+        .as_deref()
+        .ok_or_else(|| SendError::Invalid("a Meta template needs a language".into()))?;
+    let mut values = message.values_for(template)?;
+    let positional = !values.is_empty()
+        && values
+            .iter()
+            .all(|(name, _)| name.chars().all(|c| c.is_ascii_digit()));
+    if positional {
+        values.sort_by_key(|(name, _)| name.parse::<u32>().unwrap_or(u32::MAX));
+    }
+    let parameters: Vec<Value> = values
+        .into_iter()
+        .map(|(name, text)| {
+            if positional {
+                json!({ "type": "text", "text": text })
+            } else {
+                json!({ "type": "text", "parameter_name": name, "text": text })
+            }
+        })
+        .collect();
+    let components = if parameters.is_empty() {
+        json!([])
+    } else {
+        json!([{ "type": "body", "parameters": parameters }])
+    };
+    Ok(json!({
+        "name": template.name,
+        "language": { "code": language },
+        "components": components,
+    }))
+}
+
+fn category(category: Category) -> &'static str {
+    match category {
+        Category::Utility => "UTILITY",
+        Category::Marketing => "MARKETING",
+        Category::Authentication => "AUTHENTICATION",
+    }
+}
+
+fn create_body(template: &NewTemplate) -> Value {
+    let mut body = json!({ "type": "BODY", "text": template.body });
+    if !template.examples.is_empty() {
+        let named: Vec<_> = template
+            .examples
+            .iter()
+            .map(|(name, example)| json!({ "param_name": name, "example": example }))
+            .collect();
+        body["example"] = json!({ "body_text_named_params": named });
+    }
+    json!({
+        "name": template.name,
+        "language": template.language,
+        "category": category(template.category),
+        "parameter_format": "NAMED",
+        "components": [body],
+    })
+}
+
+/// A refusal in Meta's words: the message it writes for a person when it has
+/// one, else its technical one, else the start of the body.
+fn said(body: &str) -> String {
+    serde_json::from_str::<Refusal>(body)
+        .ok()
+        .and_then(|r| r.error.error_user_msg.or(r.error.message))
+        .unwrap_or_else(|| start_of(body))
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    error: RefusalBody,
+}
+
+#[derive(Deserialize)]
+struct RefusalBody {
+    message: Option<String>,
+    error_user_msg: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    #[serde(default)]
+    data: Vec<TemplateRow>,
+    paging: Option<Paging>,
+}
+
+#[derive(Deserialize)]
+struct Paging {
+    next: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TemplateRow {
+    id: String,
+    name: String,
+    language: String,
+    status: String,
+    category: Option<String>,
+    #[serde(default)]
+    components: Vec<Component>,
+    rejected_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Component {
+    #[serde(rename = "type")]
+    kind: String,
+    text: Option<String>,
+}
+
+impl TemplateRow {
+    fn remote(self) -> RemoteTemplate {
+        let body = self
+            .components
+            .into_iter()
+            .find(|c| c.kind.eq_ignore_ascii_case("BODY"))
+            .and_then(|c| c.text)
+            .unwrap_or_default();
+        RemoteTemplate {
+            id: self.id,
+            name: self.name,
+            language: self.language,
+            status: self.status,
+            category: self.category,
+            body,
+            // Meta says `NONE` for a template it did not reject.
+            rejected_reason: self.rejected_reason.filter(|r| r != "NONE"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Created {
+    id: String,
+    status: Option<String>,
+    category: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Body;
+
+    fn notice(template: Template) -> Message {
+        Message::new("+15550100", template)
+            .with("notice", "expiry in 7 days")
+            .with("account", "ACME")
+            .with("product", "Widgets")
+            .with("date", "2026-12-10")
+            .with("date_label", "end of term")
+    }
+
+    #[test]
+    fn a_send_names_each_variable_its_template_uses() {
+        let template = Template::new("account_notice")
+            .language("en_US")
+            .uses(["date", "notice"]);
+        let body = send_body(&notice(template)).unwrap();
+        assert_eq!(body["to"], "15550100");
+        let params = &body["template"]["components"][0]["parameters"];
+        assert_eq!(params[0]["parameter_name"], "date");
+        assert_eq!(params[0]["text"], "2026-12-10");
+        assert_eq!(params[1]["parameter_name"], "notice");
+        assert_eq!(params.as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn a_template_without_variables_is_sent_without_parameters() {
+        let body = send_body(&notice(Template::new("hello").language("en_US"))).unwrap();
+        assert_eq!(body["template"]["components"], json!([]));
+    }
+
+    #[test]
+    fn a_positional_template_is_sent_in_order_without_names() {
+        let message = Message::new(
+            "+15550100",
+            Template::new("t").language("en_US").uses(["2", "1"]),
+        )
+        .with("1", "first")
+        .with("2", "second");
+        let body = send_body(&message).unwrap();
+        assert_eq!(
+            body["template"]["components"][0]["parameters"],
+            json!([{ "type": "text", "text": "first" }, { "type": "text", "text": "second" }])
+        );
+    }
+
+    #[test]
+    fn a_template_without_a_language_or_a_value_is_invalid() {
+        let no_language = notice(Template::new("t"));
+        assert!(matches!(
+            send_body(&no_language),
+            Err(SendError::Invalid(_))
+        ));
+        let unfilled = notice(Template::new("t").language("en_US").uses(["name"]));
+        assert_eq!(
+            send_body(&unfilled).unwrap_err(),
+            SendError::Invalid("no value for `name`".into())
+        );
+    }
+
+    #[test]
+    fn a_body_is_sent_as_rendered_text() {
+        let message = Message::new("+15550100", Body::text("Hi {{name}}")).with("name", "Ana");
+        let body = send_body(&message).unwrap();
+        assert_eq!(body["type"], "text");
+        assert_eq!(body["text"]["body"], "Hi Ana");
+    }
+
+    #[test]
+    fn a_new_template_is_a_named_utility_with_its_examples() {
+        let body = create_body(
+            &NewTemplate::new("notice", "en_US", "Notice of {{notice}}")
+                .example("notice", "expiry"),
+        );
+        assert_eq!(body["category"], "UTILITY");
+        assert_eq!(body["parameter_format"], "NAMED");
+        assert_eq!(
+            body["components"][0]["example"]["body_text_named_params"][0]["param_name"],
+            "notice"
+        );
+    }
+
+    #[test]
+    fn a_template_row_reads_its_body_and_drops_a_rejection_of_none() {
+        let row: TemplateRow = serde_json::from_value(json!({
+            "id": "1", "name": "n", "language": "en_US", "status": "APPROVED",
+            "components": [{ "type": "HEADER", "text": "h" }, { "type": "BODY", "text": "b {{x}}" }],
+            "rejected_reason": "NONE",
+        }))
+        .unwrap();
+        let remote = row.remote();
+        assert_eq!(remote.body, "b {{x}}");
+        assert_eq!(remote.rejected_reason, None);
+    }
+
+    #[tokio::test]
+    async fn a_catalogue_without_a_business_account_is_not_configured() {
+        let meta = MetaWhatsApp::builder("token", "1").build().unwrap();
+        assert_eq!(
+            meta.list().await.unwrap_err(),
+            SendError::NotConfigured("the WhatsApp Business Account is not set".into())
+        );
+    }
+}
