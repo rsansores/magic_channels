@@ -1,12 +1,10 @@
 use crate::SendError;
+use reqwest::header::HeaderValue;
 use std::fmt;
 use std::time::Duration;
 
-/// How long a provider has to answer a send unless told otherwise.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// A credential: kept, sent, never printed.
-#[derive(Clone)]
+/// A credential as the caller handed it: kept until the provider is built,
+/// never printed.
 pub(crate) struct Secret(String);
 
 impl Secret {
@@ -14,18 +12,20 @@ impl Secret {
         Self(value)
     }
 
-    /// The secret, or [`SendError::NotConfigured`] naming `what` when it is
-    /// blank.
-    pub(crate) fn required(self, what: &str) -> Result<Self, SendError> {
-        if self.0.trim().is_empty() {
-            Err(SendError::NotConfigured(format!("{what} is not set")))
-        } else {
-            Ok(self)
+    /// The `Authorization` header `scheme <secret>`, or
+    /// [`SendError::NotConfigured`] naming `what` when the secret is blank or
+    /// cannot be a header. Whitespace around it (a key read from a file ends
+    /// in a newline) is no part of it.
+    pub(crate) fn authorization(self, scheme: &str, what: &str) -> Result<HeaderValue, SendError> {
+        let value = self.0.trim();
+        if value.is_empty() {
+            return Err(SendError::NotConfigured(format!("{what} is not set")));
         }
-    }
-
-    pub(crate) fn expose(&self) -> &str {
-        &self.0
+        let mut header = HeaderValue::from_str(&format!("{scheme} {value}")).map_err(|_| {
+            SendError::NotConfigured(format!("{what} holds a character no header can carry"))
+        })?;
+        header.set_sensitive(true);
+        Ok(header)
     }
 }
 
@@ -35,19 +35,25 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// `value`, or [`SendError::NotConfigured`] naming `what` when it is blank.
+/// `value`, trimmed, or [`SendError::NotConfigured`] naming `what` when it is
+/// blank.
 pub(crate) fn required(value: String, what: &str) -> Result<String, SendError> {
-    if value.trim().is_empty() {
-        Err(SendError::NotConfigured(format!("{what} is not set")))
-    } else {
-        Ok(value)
+    match value.trim() {
+        "" => Err(SendError::NotConfigured(format!("{what} is not set"))),
+        trimmed => Ok(trimmed.to_string()),
     }
 }
 
 /// `url` without the slashes it ends with, or [`SendError::NotConfigured`]
-/// naming `what` when it is blank.
+/// naming `what` when it is blank or not an `http(s)` URL.
 pub(crate) fn base_url(url: String, what: &str) -> Result<String, SendError> {
-    required(url.trim_end_matches('/').to_string(), what)
+    let url = required(url, what)?.trim_end_matches('/').to_string();
+    match reqwest::Url::parse(&url) {
+        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.has_host() => Ok(url),
+        _ => Err(SendError::NotConfigured(format!(
+            "{what} is not an http(s) URL: {url}"
+        ))),
+    }
 }
 
 /// An HTTP client whose every request gives up after `timeout`.
@@ -70,14 +76,14 @@ pub(crate) async fn exchange(
         return Ok(response);
     }
     let body = response.text().await.unwrap_or_default();
-    Err(unanswered(
-        status,
+    Err(SendError::from_status(
+        status.as_u16(),
         format!("HTTP {status}: {}", said(&body)),
     ))
 }
 
-/// What a failed HTTP exchange is, as a [`SendError`].
-fn transport(e: reqwest::Error) -> SendError {
+/// What a failed HTTP exchange, or a failed read of its answer, is.
+pub(crate) fn transport(e: reqwest::Error) -> SendError {
     if e.is_timeout() {
         SendError::Timeout
     } else {
@@ -90,15 +96,6 @@ pub(crate) fn start_of(body: &str) -> String {
     body.trim().chars().take(300).collect()
 }
 
-/// What a non-2xx `status` is: the provider failing or busy, or refusing.
-fn unanswered(status: reqwest::StatusCode, said: String) -> SendError {
-    if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        SendError::Failed(said)
-    } else {
-        SendError::Refused(said)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,25 +103,40 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
-    fn a_provider_failing_or_busy_is_worth_asking_again_a_refusal_is_not() {
-        use reqwest::StatusCode;
-        let failed = unanswered(StatusCode::INTERNAL_SERVER_ERROR, String::new());
-        assert!(matches!(failed, SendError::Failed(_)) && failed.is_transient());
-        assert!(unanswered(StatusCode::TOO_MANY_REQUESTS, String::new()).is_transient());
-        let refused = unanswered(StatusCode::BAD_REQUEST, String::new());
-        assert!(matches!(refused, SendError::Refused(_)) && !refused.is_transient());
-        assert!(!SendError::Timeout.is_transient());
-        assert!(!SendError::Unreachable("reset".into()).is_transient());
+    fn a_secret_is_a_sensitive_header_never_printed() {
+        let secret = Secret::new("s3cr3t\n".into());
+        assert_eq!(format!("{secret:?}"), "<redacted>");
+        let header = secret.authorization("Bearer", "the key").unwrap();
+        assert!(header.is_sensitive());
+        assert_eq!(header.to_str().unwrap(), "Bearer s3cr3t");
+        assert!(!format!("{header:?}").contains("s3cr3t"));
+        assert_eq!(
+            Secret::new("  ".into())
+                .authorization("Bearer", "the key")
+                .unwrap_err(),
+            SendError::NotConfigured("the key is not set".into())
+        );
+        assert!(matches!(
+            Secret::new("a\nb".into()).authorization("Bearer", "the key"),
+            Err(SendError::NotConfigured(_))
+        ));
     }
 
     #[test]
-    fn a_secret_is_never_printed() {
-        let secret = Secret::new("s3cr3t".into()).required("the key").unwrap();
-        assert_eq!(format!("{secret:?}"), "<redacted>");
+    fn a_url_without_a_scheme_or_a_host_is_not_configured() {
         assert_eq!(
-            Secret::new("  ".into()).required("the key").unwrap_err(),
-            SendError::NotConfigured("the key is not set".into())
+            base_url(" https://api.example.com/ ".into(), "the URL").unwrap(),
+            "https://api.example.com"
         );
+        for wrong in ["api.example.com", "ftp://api.example.com", "https://", ""] {
+            assert!(
+                matches!(
+                    base_url(wrong.into(), "the URL"),
+                    Err(SendError::NotConfigured(_))
+                ),
+                "{wrong}"
+            );
+        }
     }
 
     /// A server that reads a request and then never answers.

@@ -20,11 +20,10 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 thiserror = "2"
-uuid = { version = "1", optional = true }
 
 [features]
 # Email through Zoho (ZeptoMail or Zoho CPaaS) and WhatsApp through Zoho CPaaS.
-zoho = ["dep:reqwest", "dep:serde_json", "dep:uuid"]
+zoho = ["dep:reqwest", "dep:serde_json"]
 # WhatsApp through Meta's WhatsApp Cloud API, and its template catalogue.
 meta = ["dep:reqwest", "dep:serde", "dep:serde_json"]
 # Chat posts to a Mattermost channel.

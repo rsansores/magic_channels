@@ -50,13 +50,12 @@ pub enum Category {
     Utility,
     /// Promotion.
     Marketing,
-    /// A one-time code.
-    Authentication,
 }
 
 /// A template to submit for approval: its body uses named variables, each
 /// given an example, as providers require.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NewTemplate {
     /// Its name.
     pub name: String,

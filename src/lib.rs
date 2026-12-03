@@ -74,9 +74,11 @@ pub mod zoho;
 pub use async_trait::async_trait;
 pub use catalog::{Category, NewTemplate, RemoteTemplate, TemplateCatalog};
 pub use error::SendError;
-#[cfg(any(feature = "zoho", feature = "meta", feature = "mattermost"))]
-pub use http::DEFAULT_TIMEOUT;
 pub use message::{render, variables_of, Body, Content, Message, Template, Variables};
+
+/// How long a provider waits for an answer before it gives a send up, unless
+/// told otherwise.
+pub const DEFAULT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Sends email.
 #[async_trait]

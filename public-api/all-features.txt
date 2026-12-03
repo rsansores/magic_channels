@@ -10,7 +10,7 @@ impl core::fmt::Debug for magic_channels::mattermost::Mattermost
 pub fn magic_channels::mattermost::Mattermost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl magic_channels::Chat for magic_channels::mattermost::Mattermost
 pub fn magic_channels::mattermost::Mattermost::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
-impl core::marker::Freeze for magic_channels::mattermost::Mattermost
+impl !core::marker::Freeze for magic_channels::mattermost::Mattermost
 impl core::marker::Send for magic_channels::mattermost::Mattermost
 impl core::marker::Sync for magic_channels::mattermost::Mattermost
 impl core::marker::Unpin for magic_channels::mattermost::Mattermost
@@ -43,7 +43,7 @@ pub fn magic_channels::meta::MetaWhatsApp::create<'life0, 'async_trait>(&'life0 
 pub fn magic_channels::meta::MetaWhatsApp::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 impl magic_channels::WhatsApp for magic_channels::meta::MetaWhatsApp
 pub fn magic_channels::meta::MetaWhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
-impl core::marker::Freeze for magic_channels::meta::MetaWhatsApp
+impl !core::marker::Freeze for magic_channels::meta::MetaWhatsApp
 impl core::marker::Send for magic_channels::meta::MetaWhatsApp
 impl core::marker::Sync for magic_channels::meta::MetaWhatsApp
 impl core::marker::Unpin for magic_channels::meta::MetaWhatsApp
@@ -76,7 +76,7 @@ impl core::fmt::Debug for magic_channels::zoho::ZohoMail
 pub fn magic_channels::zoho::ZohoMail::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl magic_channels::Mailer for magic_channels::zoho::ZohoMail
 pub fn magic_channels::zoho::ZohoMail::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
-impl core::marker::Freeze for magic_channels::zoho::ZohoMail
+impl !core::marker::Freeze for magic_channels::zoho::ZohoMail
 impl core::marker::Send for magic_channels::zoho::ZohoMail
 impl core::marker::Sync for magic_channels::zoho::ZohoMail
 impl core::marker::Unpin for magic_channels::zoho::ZohoMail
@@ -107,7 +107,7 @@ impl core::fmt::Debug for magic_channels::zoho::ZohoWhatsApp
 pub fn magic_channels::zoho::ZohoWhatsApp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl magic_channels::WhatsApp for magic_channels::zoho::ZohoWhatsApp
 pub fn magic_channels::zoho::ZohoWhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
-impl core::marker::Freeze for magic_channels::zoho::ZohoWhatsApp
+impl !core::marker::Freeze for magic_channels::zoho::ZohoWhatsApp
 impl core::marker::Send for magic_channels::zoho::ZohoWhatsApp
 impl core::marker::Sync for magic_channels::zoho::ZohoWhatsApp
 impl core::marker::Unpin for magic_channels::zoho::ZohoWhatsApp
@@ -130,7 +130,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoWhats
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoWhatsAppBuilder
 pub const magic_channels::zoho::DEFAULT_URL: &str
 #[non_exhaustive] pub enum magic_channels::Category
-pub magic_channels::Category::Authentication
 pub magic_channels::Category::Marketing
 pub magic_channels::Category::Utility
 impl core::clone::Clone for magic_channels::Category
@@ -181,6 +180,7 @@ pub magic_channels::SendError::Refused(alloc::string::String)
 pub magic_channels::SendError::Timeout
 pub magic_channels::SendError::Unreachable(alloc::string::String)
 impl magic_channels::SendError
+pub fn magic_channels::SendError::from_status(u16, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn magic_channels::SendError::is_transient(&self) -> bool
 impl core::clone::Clone for magic_channels::SendError
 pub fn magic_channels::SendError::clone(&self) -> Self
@@ -200,7 +200,7 @@ impl core::marker::Unpin for magic_channels::SendError
 impl core::marker::UnsafeUnpin for magic_channels::SendError
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::SendError
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::SendError
-pub struct magic_channels::Body
+#[non_exhaustive] pub struct magic_channels::Body
 pub magic_channels::Body::html: core::option::Option<alloc::string::String>
 pub magic_channels::Body::subject: core::option::Option<alloc::string::String>
 pub magic_channels::Body::text: alloc::string::String
@@ -250,15 +250,13 @@ impl core::marker::Unpin for magic_channels::Disabled
 impl core::marker::UnsafeUnpin for magic_channels::Disabled
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Disabled
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::Disabled
-pub struct magic_channels::Message
+#[non_exhaustive] pub struct magic_channels::Message
 pub magic_channels::Message::content: magic_channels::Content
 pub magic_channels::Message::to: alloc::string::String
 pub magic_channels::Message::variables: magic_channels::Variables
 impl magic_channels::Message
-pub fn magic_channels::Message::fills(&self, &[alloc::string::String]) -> bool
 pub fn magic_channels::Message::missing(&self, &[alloc::string::String]) -> alloc::vec::Vec<alloc::string::String>
 pub fn magic_channels::Message::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<magic_channels::Content>) -> Self
-pub fn magic_channels::Message::values(&self, &[alloc::string::String]) -> alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
 pub fn magic_channels::Message::with(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for magic_channels::Message
 pub fn magic_channels::Message::clone(&self) -> Self
@@ -275,7 +273,7 @@ impl core::marker::Unpin for magic_channels::Message
 impl core::marker::UnsafeUnpin for magic_channels::Message
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Message
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::Message
-pub struct magic_channels::NewTemplate
+#[non_exhaustive] pub struct magic_channels::NewTemplate
 pub magic_channels::NewTemplate::body: alloc::string::String
 pub magic_channels::NewTemplate::category: magic_channels::Category
 pub magic_channels::NewTemplate::examples: alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
@@ -325,7 +323,7 @@ impl core::marker::Unpin for magic_channels::RemoteTemplate
 impl core::marker::UnsafeUnpin for magic_channels::RemoteTemplate
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::RemoteTemplate
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::RemoteTemplate
-pub struct magic_channels::Template
+#[non_exhaustive] pub struct magic_channels::Template
 pub magic_channels::Template::language: core::option::Option<alloc::string::String>
 pub magic_channels::Template::name: alloc::string::String
 pub magic_channels::Template::variables: alloc::vec::Vec<alloc::string::String>

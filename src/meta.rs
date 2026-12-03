@@ -18,23 +18,26 @@
 //! # }
 //! ```
 
-use crate::http::{base_url, client, exchange, required, start_of, Secret, DEFAULT_TIMEOUT};
+use crate::http::{base_url, client, exchange, required, start_of, transport, Secret};
 use crate::{
     Category, Content, Message, NewTemplate, RemoteTemplate, SendError, Template, TemplateCatalog,
-    WhatsApp,
+    WhatsApp, DEFAULT_TIMEOUT,
 };
 use async_trait::async_trait;
+use reqwest::header::{HeaderValue, AUTHORIZATION};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 
-/// The Graph API the WhatsApp Cloud API is reached through unless told.
-pub const DEFAULT_GRAPH_URL: &str = "https://graph.facebook.com/v21.0";
+/// The Graph API the WhatsApp Cloud API is reached through unless told. Meta
+/// retires a Graph version about two years after it ships: a caller pins the
+/// one it has tested with [`MetaWhatsAppBuilder::graph_url`].
+pub const DEFAULT_GRAPH_URL: &str = "https://graph.facebook.com/v24.0";
 
-/// The most pages of templates a [`TemplateCatalog::list`] reads: an account
-/// holds at most a few hundred, so the bound only keeps a cursor that loops
-/// from holding the caller.
-const MOST_PAGES: usize = 50;
+/// The most pages of templates a [`TemplateCatalog::list`] reads, a hundred
+/// templates each: far more than an account holds, so the bound only keeps a
+/// cursor that loops from holding the caller.
+const MOST_PAGES: usize = 100;
 
 /// WhatsApp through Meta's Cloud API: a [`WhatsApp`], and the
 /// [`TemplateCatalog`] of its business account when it is given one.
@@ -42,7 +45,7 @@ const MOST_PAGES: usize = 50;
 pub struct MetaWhatsApp {
     http: reqwest::Client,
     graph_url: String,
-    token: Secret,
+    authorization: HeaderValue,
     phone_number_id: String,
     business_account_id: Option<String>,
 }
@@ -82,7 +85,7 @@ impl MetaWhatsAppBuilder {
         self
     }
 
-    /// The Graph API, with its version (`https://graph.facebook.com/v21.0`).
+    /// The Graph API, with its version (`https://graph.facebook.com/v24.0`).
     pub fn graph_url(mut self, url: impl Into<String>) -> Self {
         self.graph_url = url.into();
         self
@@ -99,7 +102,9 @@ impl MetaWhatsAppBuilder {
         Ok(MetaWhatsApp {
             http: client(self.timeout)?,
             graph_url: base_url(self.graph_url, "the Graph API URL")?,
-            token: self.token.required("the WhatsApp access token")?,
+            authorization: self
+                .token
+                .authorization("Bearer", "the WhatsApp access token")?,
             phone_number_id: required(self.phone_number_id, "the WhatsApp phone number id")?,
             business_account_id: self
                 .business_account_id
@@ -116,11 +121,27 @@ impl MetaWhatsApp {
         })
     }
 
+    /// `next`, a page Meta points to, when it is on the Graph API's own
+    /// scheme, host and port.
+    fn same_host(&self, next: String) -> Result<String, SendError> {
+        let origin = |url: &str| reqwest::Url::parse(url).map(|u| u.origin()).ok();
+        match (origin(&next), origin(&self.graph_url)) {
+            (Some(theirs), Some(ours)) if theirs == ours => Ok(next),
+            _ => Err(SendError::Refused(
+                "Meta pointed the next page of templates away from the Graph API".into(),
+            )),
+        }
+    }
+
     async fn exchange(
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, SendError> {
-        exchange(request.bearer_auth(self.token.expose()), said).await
+        exchange(
+            request.header(AUTHORIZATION, self.authorization.clone()),
+            said,
+        )
+        .await
     }
 }
 
@@ -141,26 +162,33 @@ impl WhatsApp for MetaWhatsApp {
 
 #[async_trait]
 impl TemplateCatalog for MetaWhatsApp {
-    /// Every template of the business account, page after page.
+    /// Every template of the business account, page after page. A listing
+    /// that does not end within a hundred pages, or whose next page is not on
+    /// the Graph API's host, is [`SendError::Refused`]: never a partial list,
+    /// and never the token sent elsewhere.
     async fn list(&self) -> Result<Vec<RemoteTemplate>, SendError> {
-        let mut next = Some(format!(
+        let mut url = format!(
             "{}/{}/message_templates?fields=id,name,language,status,category,components,rejected_reason&limit=100",
             self.graph_url,
             self.account()?
-        ));
+        );
         let mut all = Vec::new();
         for _ in 0..MOST_PAGES {
-            let Some(url) = next.take() else { break };
             let page: Page = self
-                .exchange(self.http.get(url))
+                .exchange(self.http.get(&url))
                 .await?
                 .json()
                 .await
-                .map_err(unreadable)?;
+                .map_err(transport)?;
             all.extend(page.data.into_iter().map(TemplateRow::remote));
-            next = page.paging.and_then(|p| p.next);
+            match page.paging.and_then(|p| p.next) {
+                None => return Ok(all),
+                Some(next) => url = self.same_host(next)?,
+            }
         }
-        Ok(all)
+        Err(SendError::Refused(format!(
+            "the template listing did not end within {MOST_PAGES} pages"
+        )))
     }
 
     /// Submits `template`, with named variables, to the business account
@@ -172,7 +200,7 @@ impl TemplateCatalog for MetaWhatsApp {
             .await?
             .json()
             .await
-            .map_err(unreadable)?;
+            .map_err(transport)?;
         Ok(RemoteTemplate {
             id: created.id,
             name: template.name,
@@ -183,10 +211,6 @@ impl TemplateCatalog for MetaWhatsApp {
             rejected_reason: None,
         })
     }
-}
-
-fn unreadable(e: reqwest::Error) -> SendError {
-    SendError::Unreachable(e.without_url().to_string())
 }
 
 /// The request that sends `message`.
@@ -247,7 +271,6 @@ fn category(category: Category) -> &'static str {
     match category {
         Category::Utility => "UTILITY",
         Category::Marketing => "MARKETING",
-        Category::Authentication => "AUTHENTICATION",
     }
 }
 
@@ -354,32 +377,32 @@ mod tests {
     use super::*;
     use crate::Body;
 
-    fn notice(template: Template) -> Message {
+    fn order(template: Template) -> Message {
         Message::new("+15550100", template)
-            .with("notice", "expiry in 7 days")
-            .with("account", "ACME")
-            .with("product", "Widgets")
+            .with("order", "A-1042")
+            .with("name", "Ana")
+            .with("item", "Widgets")
             .with("date", "2026-12-10")
-            .with("date_label", "end of term")
+            .with("date_label", "pickup date")
     }
 
     #[test]
     fn a_send_names_each_variable_its_template_uses() {
-        let template = Template::new("account_notice")
+        let template = Template::new("order_ready")
             .language("en_US")
-            .uses(["date", "notice"]);
-        let body = send_body(&notice(template)).unwrap();
+            .uses(["date", "order"]);
+        let body = send_body(&order(template)).unwrap();
         assert_eq!(body["to"], "15550100");
         let params = &body["template"]["components"][0]["parameters"];
         assert_eq!(params[0]["parameter_name"], "date");
         assert_eq!(params[0]["text"], "2026-12-10");
-        assert_eq!(params[1]["parameter_name"], "notice");
+        assert_eq!(params[1]["parameter_name"], "order");
         assert_eq!(params.as_array().map(Vec::len), Some(2));
     }
 
     #[test]
     fn a_template_without_variables_is_sent_without_parameters() {
-        let body = send_body(&notice(Template::new("hello").language("en_US"))).unwrap();
+        let body = send_body(&order(Template::new("hello").language("en_US"))).unwrap();
         assert_eq!(body["template"]["components"], json!([]));
     }
 
@@ -400,15 +423,15 @@ mod tests {
 
     #[test]
     fn a_template_without_a_language_or_a_value_is_invalid() {
-        let no_language = notice(Template::new("t"));
+        let no_language = order(Template::new("t"));
         assert!(matches!(
             send_body(&no_language),
             Err(SendError::Invalid(_))
         ));
-        let unfilled = notice(Template::new("t").language("en_US").uses(["name"]));
+        let unfilled = order(Template::new("t").language("en_US").uses(["code"]));
         assert_eq!(
             send_body(&unfilled).unwrap_err(),
-            SendError::Invalid("no value for `name`".into())
+            SendError::Invalid("no value for `code`".into())
         );
     }
 
@@ -423,14 +446,14 @@ mod tests {
     #[test]
     fn a_new_template_is_a_named_utility_with_its_examples() {
         let body = create_body(
-            &NewTemplate::new("notice", "en_US", "Notice of {{notice}}")
-                .example("notice", "expiry"),
+            &NewTemplate::new("order_ready", "en_US", "Order {{order}} is ready")
+                .example("order", "A-1042"),
         );
         assert_eq!(body["category"], "UTILITY");
         assert_eq!(body["parameter_format"], "NAMED");
         assert_eq!(
             body["components"][0]["example"]["body_text_named_params"][0]["param_name"],
-            "notice"
+            "order"
         );
     }
 

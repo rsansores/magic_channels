@@ -6,7 +6,7 @@
 //! use magic_channels::{Body, Chat, Message};
 //!
 //! # async fn run() -> Result<(), magic_channels::SendError> {
-//! let chat = Mattermost::builder("https://chat.example.com", "<bot token>").build()?;
+//! let chat = Mattermost::builder("<bot token>", "https://chat.example.com").build()?;
 //! let message = Message::new("<channel id>", Body::text("Deploy {{version}} is out"))
 //!     .with("version", "1.4.0");
 //! chat.post(&message).await?;
@@ -14,9 +14,10 @@
 //! # }
 //! ```
 
-use crate::http::{base_url, client, exchange, start_of, Secret, DEFAULT_TIMEOUT};
-use crate::{Chat, Content, Message, SendError};
+use crate::http::{base_url, client, exchange, start_of, Secret};
+use crate::{Chat, Content, Message, SendError, DEFAULT_TIMEOUT};
 use async_trait::async_trait;
+use reqwest::header::{HeaderValue, AUTHORIZATION};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -26,7 +27,7 @@ use std::time::Duration;
 pub struct Mattermost {
     http: reqwest::Client,
     url: String,
-    token: Secret,
+    authorization: HeaderValue,
 }
 
 /// How a [`Mattermost`] is made.
@@ -38,9 +39,9 @@ pub struct MattermostBuilder {
 }
 
 impl Mattermost {
-    /// Posts to the server at `url` as the bot whose access token is
-    /// `bot_token`, waiting [`DEFAULT_TIMEOUT`] unless told.
-    pub fn builder(url: impl Into<String>, bot_token: impl Into<String>) -> MattermostBuilder {
+    /// Posts as the bot whose access token is `bot_token` to the server at
+    /// `url`, waiting [`DEFAULT_TIMEOUT`] unless told.
+    pub fn builder(bot_token: impl Into<String>, url: impl Into<String>) -> MattermostBuilder {
         MattermostBuilder {
             url: url.into(),
             token: Secret::new(bot_token.into()),
@@ -61,7 +62,9 @@ impl MattermostBuilder {
         Ok(Mattermost {
             http: client(self.timeout)?,
             url: base_url(self.url, "the Mattermost URL")?,
-            token: self.token.required("the Mattermost bot token")?,
+            authorization: self
+                .token
+                .authorization("Bearer", "the Mattermost bot token")?,
         })
     }
 }
@@ -74,7 +77,7 @@ impl Chat for Mattermost {
         let request = self
             .http
             .post(format!("{}/api/v4/posts", self.url))
-            .bearer_auth(self.token.expose())
+            .header(AUTHORIZATION, self.authorization.clone())
             .json(&post_body(message)?);
         exchange(request, start_of).await.map(drop)
     }
@@ -117,11 +120,11 @@ mod tests {
     #[test]
     fn a_poster_needs_a_server_and_a_token() {
         assert_eq!(
-            Mattermost::builder("", "token").build().unwrap_err(),
+            Mattermost::builder("token", "").build().unwrap_err(),
             SendError::NotConfigured("the Mattermost URL is not set".into())
         );
         assert_eq!(
-            Mattermost::builder("https://chat.example.com/", "")
+            Mattermost::builder("", "https://chat.example.com/")
                 .build()
                 .unwrap_err(),
             SendError::NotConfigured("the Mattermost bot token is not set".into())

@@ -21,9 +21,10 @@
 //! # }
 //! ```
 
-use crate::http::{base_url, client, exchange, required, start_of, Secret, DEFAULT_TIMEOUT};
-use crate::{Content, Mailer, Message, SendError, Template, WhatsApp};
+use crate::http::{base_url, client, exchange, required, start_of, Secret};
+use crate::{Content, Mailer, Message, SendError, Template, WhatsApp, DEFAULT_TIMEOUT};
 use async_trait::async_trait;
+use reqwest::header::{HeaderValue, AUTHORIZATION};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -32,12 +33,14 @@ use std::time::Duration;
 /// its own host.
 pub const DEFAULT_URL: &str = "https://cpaas.zoho.com";
 
+const SCHEME: &str = "Zoho-enczapikey";
+
 /// Email through Zoho: a [`Mailer`].
 #[derive(Debug, Clone)]
 pub struct ZohoMail {
     http: reqwest::Client,
     url: String,
-    key: Secret,
+    authorization: HeaderValue,
     from: String,
     from_name: Option<String>,
 }
@@ -91,7 +94,7 @@ impl ZohoMailBuilder {
         Ok(ZohoMail {
             http: client(self.timeout)?,
             url: base_url(self.url, "the Zoho email URL")?,
-            key: self.key.required("the Zoho email API key")?,
+            authorization: self.key.authorization(SCHEME, "the Zoho email API key")?,
             from: required(self.from, "the email sender")?,
             from_name: self.from_name,
         })
@@ -105,7 +108,7 @@ impl Mailer for ZohoMail {
         post(
             &self.http,
             &format!("{}/v1.1/email", self.url),
-            &self.key,
+            &self.authorization,
             body,
         )
         .await
@@ -117,7 +120,7 @@ impl Mailer for ZohoMail {
 pub struct ZohoWhatsApp {
     http: reqwest::Client,
     url: String,
-    key: Secret,
+    authorization: HeaderValue,
     from: String,
 }
 
@@ -161,7 +164,9 @@ impl ZohoWhatsAppBuilder {
         Ok(ZohoWhatsApp {
             http: client(self.timeout)?,
             url: base_url(self.url, "the Zoho WhatsApp URL")?,
-            key: self.key.required("the Zoho WhatsApp API key")?,
+            authorization: self
+                .key
+                .authorization(SCHEME, "the Zoho WhatsApp API key")?,
             from: required(self.from, "the WhatsApp sender")?,
         })
     }
@@ -170,9 +175,10 @@ impl ZohoWhatsAppBuilder {
 #[async_trait]
 impl WhatsApp for ZohoWhatsApp {
     /// Sends the message's template, each variable it uses in the merge info
-    /// by name. A template named by its key (a UUID) goes as `template_key`,
-    /// any other as `template_alias`. Zoho CPaaS sends templates only: a body
-    /// is [`SendError::Invalid`].
+    /// by name. A template named by its key — a UUID in its hyphenated form,
+    /// `d0109d00-b191-11f1-95b1-aaa8828ce996`, as Zoho writes keys — goes as
+    /// `template_key`, any other name as `template_alias`. Zoho CPaaS sends
+    /// templates only: a body is [`SendError::Invalid`].
     async fn send(&self, message: &Message) -> Result<(), SendError> {
         let Content::Template(template) = &message.content else {
             return Err(SendError::Invalid(
@@ -183,7 +189,7 @@ impl WhatsApp for ZohoWhatsApp {
         post(
             &self.http,
             &format!("{}/v1.1/whatsapp", self.url),
-            &self.key,
+            &self.authorization,
             body,
         )
         .await
@@ -193,12 +199,12 @@ impl WhatsApp for ZohoWhatsApp {
 async fn post(
     http: &reqwest::Client,
     url: &str,
-    key: &Secret,
+    authorization: &HeaderValue,
     body: Value,
 ) -> Result<(), SendError> {
     let request = http
         .post(url)
-        .header("Authorization", format!("Zoho-enczapikey {}", key.expose()))
+        .header(AUTHORIZATION, authorization.clone())
         .json(&body);
     exchange(request, start_of).await.map(drop)
 }
@@ -235,7 +241,7 @@ fn whatsapp_body(from: &str, template: &Template, message: &Message) -> Result<V
         .into_iter()
         .map(|(name, value)| (name, Value::String(value)))
         .collect();
-    let by = if uuid::Uuid::parse_str(&template.name).is_ok() {
+    let by = if is_key(&template.name) {
         "template_key"
     } else {
         "template_alias"
@@ -248,26 +254,32 @@ fn whatsapp_body(from: &str, template: &Template, message: &Message) -> Result<V
     }))
 }
 
+/// Whether `name` is a template key: a UUID, hyphenated (8-4-4-4-12 hex).
+fn is_key(name: &str) -> bool {
+    name.len() == 36
+        && name.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Body;
 
-    fn notice(template: &str) -> Message {
-        Message::new(
-            "+15550100",
-            Template::new(template).uses(["account", "date"]),
-        )
-        .with("notice", "suspension")
-        .with("account", "ACME")
-        .with("product", "Widgets")
-        .with("date", "2026-12-15")
-        .with("date_label", "suspension date")
+    fn order(template: &str) -> Message {
+        Message::new("+15550100", Template::new(template).uses(["name", "date"]))
+            .with("order", "A-1042")
+            .with("name", "Ana")
+            .with("item", "Widgets")
+            .with("date", "2026-12-15")
+            .with("date_label", "pickup date")
     }
 
     #[test]
     fn a_template_goes_by_key_or_by_alias_with_its_variables_by_name() {
-        let message = notice("d0109d00-b191-11f1-95b1-aaa8828ce996");
+        let message = order("d0109d00-b191-11f1-95b1-aaa8828ce996");
         let Content::Template(template) = &message.content else {
             unreachable!()
         };
@@ -278,15 +290,30 @@ mod tests {
         );
         assert_eq!(
             by_key["merge_info"],
-            json!({ "account": "ACME", "date": "2026-12-15" })
+            json!({ "name": "Ana", "date": "2026-12-15" })
         );
-        let message = notice("account_notice");
+        let message = order("order_ready");
         let Content::Template(template) = &message.content else {
             unreachable!()
         };
         let by_alias = whatsapp_body("+15550142", template, &message).unwrap();
-        assert_eq!(by_alias["template_alias"], "account_notice");
+        assert_eq!(by_alias["template_alias"], "order_ready");
         assert!(by_alias.get("template_key").is_none());
+    }
+
+    #[test]
+    fn only_a_hyphenated_uuid_is_a_key() {
+        assert!(is_key("d0109d00-b191-11f1-95b1-aaa8828ce996"));
+        assert!(is_key("D0109D00-B191-11F1-95B1-AAA8828CE996"));
+        for alias in [
+            "d0109d00b19111f195b1aaa8828ce996",
+            "{d0109d00-b191-11f1-95b1-aaa8828ce996}",
+            "urn:uuid:d0109d00-b191-11f1-95b1-aaa8828ce996",
+            "d0109d00-b191-11f1-95b1-aaa8828ce99g",
+            "order_ready",
+        ] {
+            assert!(!is_key(alias), "{alias}");
+        }
     }
 
     #[test]

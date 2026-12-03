@@ -16,7 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let channel = std::env::args()
         .nth(1)
         .ok_or("usage: mattermost <channel id>")?;
-    let chat = Mattermost::builder(env("MATTERMOST_URL")?, env("MATTERMOST_TOKEN")?).build()?;
+    let chat = Mattermost::builder(env("MATTERMOST_TOKEN")?, env("MATTERMOST_URL")?).build()?;
     let message =
         Message::new(channel, Body::text("Hello from {{crate}}")).with("crate", "magic_channels");
     chat.post(&message).await?;

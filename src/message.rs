@@ -21,6 +21,7 @@ pub type Variables = BTreeMap<String, String>;
 /// # let _ = (mail, whatsapp);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Message {
     /// Who it goes to.
     pub to: String,
@@ -43,6 +44,7 @@ pub enum Content {
 
 /// A template the provider holds, by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Template {
     /// The provider's name of the template (for Zoho, its key or its alias).
     pub name: String,
@@ -83,6 +85,7 @@ impl Template {
 
 /// Text written by the caller, with `{{variable}}` placeholders.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Body {
     /// The subject, for a channel that has one (email).
     pub subject: Option<String>,
@@ -162,29 +165,13 @@ impl Message {
         self
     }
 
-    /// The values of `used`, in that order, by name: those of the variables
-    /// the message has a value for.
-    pub fn values(&self, used: &[String]) -> Vec<(String, String)> {
-        used.iter()
-            .filter_map(|v| {
-                self.variables
-                    .get(v)
-                    .map(|value| (v.clone(), value.clone()))
-            })
-            .collect()
-    }
-
-    /// The variables of `used` the message has no value for.
+    /// The variables of `used` the message has no value for: none, when it
+    /// can be sent with a template using them.
     pub fn missing(&self, used: &[String]) -> Vec<String> {
         used.iter()
             .filter(|v| !self.variables.contains_key(*v))
             .cloned()
             .collect()
-    }
-
-    /// Whether the message has a value for every variable of `used`.
-    pub fn fills(&self, used: &[String]) -> bool {
-        self.missing(used).is_empty()
     }
 
     /// The recipient, trimmed, or [`SendError::Invalid`] when there is none.
@@ -196,19 +183,24 @@ impl Message {
         }
     }
 
-    /// The values `template` is sent with, or [`SendError::Invalid`] naming
-    /// those the message lacks.
-    #[cfg(any(feature = "zoho", feature = "meta"))]
+    /// The values `template` is sent with — those of the variables it uses,
+    /// in its order, and no other — or [`SendError::Invalid`] naming those
+    /// the message lacks.
+    #[cfg(any(test, feature = "zoho", feature = "meta"))]
     pub(crate) fn values_for(
         &self,
         template: &Template,
     ) -> Result<Vec<(String, String)>, SendError> {
-        let missing = self.missing(&template.variables);
-        if missing.is_empty() {
-            Ok(self.values(&template.variables))
-        } else {
-            Err(unfilled(&missing))
-        }
+        template
+            .variables
+            .iter()
+            .map(|v| {
+                self.variables
+                    .get(v)
+                    .map(|value| (v.clone(), value.clone()))
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| unfilled(&self.missing(&template.variables)))
     }
 }
 
@@ -229,6 +221,10 @@ pub fn variables_of(text: &str) -> Vec<String> {
 /// `text` with every variable replaced by its value from `variables`; a
 /// variable without a value is [`SendError::Invalid`], naming every one
 /// missing.
+///
+/// A value is inserted as it is, never read for placeholders itself: text
+/// that must keep a literal `{{` — relayed from elsewhere, say — goes in as
+/// the value of a variable (`Body::text("{{text}}")` with `text` set to it).
 ///
 /// ```
 /// use magic_channels::{render, Variables};
@@ -342,11 +338,8 @@ mod tests {
 
     #[test]
     fn a_body_names_its_variables_once_in_order() {
-        let body = "Notice of {{notice}}: {{ product }} of {{account}}, {{notice}} on {{date}}.";
-        assert_eq!(
-            variables_of(body),
-            vec!["notice", "product", "account", "date"]
-        );
+        let body = "Order {{order}}: {{ item }} for {{name}}, {{order}} on {{date}}.";
+        assert_eq!(variables_of(body), vec!["order", "item", "name", "date"]);
         assert_eq!(variables_of("{{1}} and {{2}}"), vec!["1", "2"]);
         assert!(variables_of("no variables").is_empty());
     }
@@ -358,35 +351,50 @@ mod tests {
         let found = variables_of("Hello {{Name}}, {{a-b}} and {{ }}");
         assert_eq!(found, vec!["Name", "a-b", ""]);
         let message = Message::new("ana@example.com", Body::text("")).with("name", "Ana");
-        assert!(!message.fills(&found));
+        assert!(!message.missing(&found).is_empty());
     }
 
     #[test]
     fn only_the_variables_a_message_has_fill_a_template() {
         let message = Message::new("+15550100", Template::new("t"))
-            .with("date_label", "end of term")
+            .with("date_label", "pickup date")
             .with("date", "2026-12-10");
-        assert!(message.fills(&variables_of("{{date_label}}: {{date}}")));
-        assert!(message.fills(&[]));
-        assert!(!message.fills(&variables_of("{{1}} {{date}}")));
+        assert!(message
+            .missing(&variables_of("{{date_label}}: {{date}}"))
+            .is_empty());
+        assert!(message.missing(&[]).is_empty());
         assert_eq!(message.missing(&variables_of("{{1}} {{date}}")), vec!["1"]);
     }
 
     #[test]
     fn a_send_fills_only_what_its_template_uses() {
         let message = Message::new("+15550100", Template::new("t"))
-            .with("notice", "expiry")
-            .with("account", "ACME")
-            .with("product", "Widgets")
+            .with("order", "A-1042")
+            .with("name", "Ana")
+            .with("item", "Widgets")
             .with("date", "2026-12-10")
-            .with("date_label", "end of term");
-        let used = vec!["date".to_string(), "notice".to_string()];
+            .with("date_label", "pickup date");
+        let template = Template::new("t").uses(["date", "order"]);
         assert_eq!(
-            message.values(&used),
+            message.values_for(&template).unwrap(),
             vec![
                 ("date".to_string(), "2026-12-10".to_string()),
-                ("notice".to_string(), "expiry".to_string())
+                ("order".to_string(), "A-1042".to_string())
             ]
+        );
+        let unfilled = Template::new("t").uses(["date", "code", "pin"]);
+        assert_eq!(
+            message.values_for(&unfilled).unwrap_err(),
+            SendError::Invalid("no value for `code`, `pin`".into())
+        );
+    }
+
+    #[test]
+    fn a_literal_placeholder_goes_in_as_a_value() {
+        let vars = variables(&[("text", "helm says {{ .Values.image }}")]);
+        assert_eq!(
+            render("{{text}}", &vars).unwrap(),
+            "helm says {{ .Values.image }}"
         );
     }
 

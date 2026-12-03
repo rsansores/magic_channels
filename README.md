@@ -47,7 +47,13 @@ use magic_channels::{Body, Mailer, Message, SendError, Template, WhatsApp};
 use std::sync::Arc;
 use std::time::Duration;
 
-async fn notify(mail_key: String, whatsapp_token: String) -> Result<(), SendError> {
+/// Sends both; a WhatsApp message the provider failed to take is kept in
+/// `retry_later`.
+async fn notify(
+    mail_key: String,
+    whatsapp_token: String,
+    retry_later: &mut Vec<Message>,
+) -> Result<(), SendError> {
     let mailer: Arc<dyn Mailer> = Arc::new(
         ZohoMail::builder(mail_key, "orders@example.com")
             .from_name("Example orders")
@@ -74,7 +80,10 @@ async fn notify(mail_key: String, whatsapp_token: String) -> Result<(), SendErro
     match whatsapp.send(&text).await {
         Ok(()) => Ok(()),
         // The provider failed or is busy: the message did not go.
-        Err(e) if e.is_transient() => Err(e), // queue it and try again later
+        Err(e) if e.is_transient() => {
+            retry_later.push(text);
+            Ok(())
+        }
         // Refused, misconfigured, invalid — or a timeout, which may have
         // gone: asking again would not help, or would send it twice.
         Err(e) => Err(e),
@@ -85,8 +94,13 @@ async fn notify(mail_key: String, whatsapp_token: String) -> Result<(), SendErro
 A `Body` is rendered here: every `{{name}}` in its subject, text and HTML is
 replaced by the message's value of `name` (escaped, in the HTML). A
 `Template` is the provider's: the message gives it the values of the
-variables it `uses`, and only those. `render` and `variables_of` are public
-for a caller that wants to check a template before saving it.
+variables it `uses`, and only those. `render`, `variables_of` and
+`Message::missing` are public for a caller that wants to check a template
+before saving it.
+
+A value is inserted as it is and never read for placeholders, so text that
+must keep a literal `{{` — relayed from somewhere else — goes in as a value:
+`Body::text("{{text}}")`, with `text` set to it.
 
 `Disabled` implements every channel and refuses every send as
 `NotConfigured`: what a channel is when it is switched off, so a message is
@@ -103,7 +117,7 @@ with, the variables read from its body.
 
 | `SendError`     | Meaning                                                    | `is_transient` |
 | --------------- | ---------------------------------------------------------- | -------------- |
-| `NotConfigured` | a key, a sender or a host is missing; or the channel is off | no            |
+| `NotConfigured` | a key, a sender or a host is missing or malformed; or the channel is off | no |
 | `Invalid`       | the message cannot go as it is (a missing variable, a mail without a subject, content the channel does not carry) | no |
 | `Refused`       | the provider answered no (a 4xx other than 429)            | no             |
 | `Failed`        | the provider failed or is busy (a 5xx, a 429)              | **yes**        |
@@ -123,12 +137,19 @@ Nothing in the crate needs to change: implement the trait, with
 other.
 
 ```rust
-use magic_channels::{async_trait, Content, Mailer, Message, SendError};
+use magic_channels::{async_trait, Content, Mailer, Message, SendError, DEFAULT_TIMEOUT};
 
 /// Email through a provider the crate does not carry.
 struct MyMail {
-    http: reqwest::Client, // built with a timeout
+    http: reqwest::Client,
     key: String,
+}
+
+impl MyMail {
+    fn new(key: String) -> reqwest::Result<Self> {
+        let http = reqwest::Client::builder().timeout(DEFAULT_TIMEOUT).build()?;
+        Ok(Self { http, key })
+    }
 }
 
 #[async_trait]
@@ -149,14 +170,14 @@ impl Mailer for MyMail {
                 if e.is_timeout() {
                     SendError::Timeout
                 } else {
-                    SendError::Unreachable(e.to_string())
+                    SendError::Unreachable(e.without_url().to_string())
                 }
             })?;
         let status = response.status();
-        match status.as_u16() {
-            200..=299 => Ok(()),
-            429 | 500..=599 => Err(SendError::Failed(status.to_string())),
-            _ => Err(SendError::Refused(status.to_string())),
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(SendError::from_status(status.as_u16(), status.to_string()))
         }
     }
 }
@@ -164,10 +185,12 @@ impl Mailer for MyMail {
 
 The rules every provider keeps, so a caller can swap one for another:
 
-1. **Classify every failure the same way.** `Failed` only when the provider
-   answered that the message did not go (a 5xx, a 429). A timeout is
-   `Timeout`, never `Failed`: the message may be out.
-2. **Bound every request** with a timeout the caller can set.
+1. **Classify every failure the same way.** `SendError::from_status` turns
+   an answer that is not a 2xx into `Failed` (a 5xx, a 429: the message did
+   not go) or `Refused`. A timeout is `Timeout`, never `Failed`: the message
+   may be out.
+2. **Bound every request** with a timeout the caller can set
+   (`DEFAULT_TIMEOUT` unless told).
 3. **Refuse what it cannot carry before sending:** `Invalid` for content the
    channel does not take (a template to a provider with none, a mail without
    a subject), and for a variable the message has no value for.
@@ -182,14 +205,17 @@ prints instead of sending, chosen at start-up beside `Disabled`.
 A provider the crate carries is a cargo feature and a module, as Zoho is:
 
 1. **A feature** in `Cargo.toml`, enabling only the optional dependencies it
-   needs: `zoho = ["dep:reqwest", "dep:serde_json", "dep:uuid"]`.
+   needs: `zoho = ["dep:reqwest", "dep:serde_json"]`.
 2. **A module** gated by it in `src/lib.rs`: `#[cfg(feature = "zoho")] pub mod zoho;`,
    and the feature added to the `any(…)` that compiles `src/http.rs`.
 3. **A builder per type** (`ZohoMail::builder(api_key, from)`), taking the
    secrets and the sender as arguments and the host and timeout as options
-   with defaults (`zoho::DEFAULT_URL`, `DEFAULT_TIMEOUT`). `build` refuses a
-   blank key or sender as `NotConfigured`, naming it, and keeps the key in
-   `http::Secret`, which never prints.
+   with defaults (`zoho::DEFAULT_URL`, `DEFAULT_TIMEOUT`). The builder holds
+   the key in `http::Secret`, which never prints; `build` turns it into the
+   `Authorization` header once (`Secret::authorization`, marked sensitive)
+   and checks the URL, refusing a blank or malformed setting as
+   `NotConfigured`, naming it — so a bad setting fails at start-up, not on
+   every send.
 4. **The trait,** sending through `http::exchange`, which turns a timeout,
    a broken connection and every status into the right `SendError`; a
    provider whose refusals carry a message in their own shape passes a

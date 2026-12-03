@@ -26,6 +26,18 @@ pub enum SendError {
 }
 
 impl SendError {
+    /// What a provider's non-2xx answer `status` is: [`SendError::Failed`]
+    /// when it failed or is busy (a 5xx, a 429), [`SendError::Refused`]
+    /// otherwise; `said` is what it said. The classification every provider
+    /// makes, so one written outside the crate makes it the same way.
+    pub fn from_status(status: u16, said: impl Into<String>) -> Self {
+        if (500..=599).contains(&status) || status == 429 {
+            SendError::Failed(said.into())
+        } else {
+            SendError::Refused(said.into())
+        }
+    }
+
     /// Whether the provider said the message did not go and asking again may
     /// send it. A timeout or a broken exchange is not: the provider may have
     /// sent it, and would send it twice.
@@ -37,6 +49,17 @@ impl SendError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provider_failing_or_busy_is_worth_asking_again_a_refusal_is_not() {
+        let failed = SendError::from_status(500, "");
+        assert!(matches!(failed, SendError::Failed(_)) && failed.is_transient());
+        assert!(SendError::from_status(429, "").is_transient());
+        let refused = SendError::from_status(400, "");
+        assert!(matches!(refused, SendError::Refused(_)) && !refused.is_transient());
+        assert!(!SendError::Timeout.is_transient());
+        assert!(!SendError::Unreachable("reset".into()).is_transient());
+    }
 
     #[test]
     fn only_a_provider_failing_is_worth_asking_again() {
