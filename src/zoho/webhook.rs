@@ -79,9 +79,7 @@ impl ZohoWebhook {
     }
 
     /// The JSON Zoho signed, once the request's signature is the agent's
-    /// and its time within the tolerance of `now`. Zoho's reference signs
-    /// the raw body; integrations that met a body posted as a form, its JSON
-    /// in a `payload` field, sign that field, so it is taken too.
+    /// and its time within the tolerance of `now`.
     fn read(&self, request: &WebhookRequest<'_>, now: SystemTime) -> Result<Value, WebhookError> {
         let body = request.body();
         bounded(body, self.max_body)?;
@@ -96,18 +94,12 @@ impl ZohoWebhook {
                 "the signature is too old, or from the future".into(),
             ));
         }
-        let json = if self.key.signed(body, &tag) {
-            body.to_vec()
-        } else {
-            form_payload(body)
-                .filter(|payload| self.key.signed(payload, &tag))
-                .ok_or_else(|| {
-                    WebhookError::Unauthenticated(
-                        "the signature is not the agent's authentication key's".into(),
-                    )
-                })?
-        };
-        serde_json::from_slice(&json).map_err(|e| WebhookError::Malformed(e.to_string()))
+        if !self.key.signed(body, &tag) {
+            return Err(WebhookError::Unauthenticated(
+                "the signature is not the agent's authentication key's".into(),
+            ));
+        }
+        serde_json::from_slice(body).map_err(|e| WebhookError::Malformed(e.to_string()))
     }
 
     fn parse_status_at(
@@ -190,21 +182,14 @@ fn parts(header: &str) -> Result<(u64, Vec<u8>), WebhookError> {
         .and_then(|ts| ts.parse::<u64>().ok())
         .ok_or_else(malformed)?;
     let tag = field("s")
-        .and_then(|s| percent_decoded(s.as_bytes(), false))
+        .and_then(|s| percent_decoded(s.as_bytes()))
         .and_then(|s| STANDARD.decode(s).ok())
         .ok_or_else(malformed)?;
     Ok((signed_at, tag))
 }
 
-/// The `payload` field of a form-encoded body.
-fn form_payload(body: &[u8]) -> Option<Vec<u8>> {
-    body.split(|&b| b == b'&')
-        .find_map(|pair| pair.strip_prefix(b"payload="))
-        .and_then(|value| percent_decoded(value, true))
-}
-
-/// `text` with each `%XX` decoded, and each `+` a space when `plus_is_space`.
-fn percent_decoded(text: &[u8], plus_is_space: bool) -> Option<Vec<u8>> {
+/// `text` with each `%XX` decoded.
+fn percent_decoded(text: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len());
     let mut bytes = text.iter();
     while let Some(&b) = bytes.next() {
@@ -213,7 +198,6 @@ fn percent_decoded(text: &[u8], plus_is_space: bool) -> Option<Vec<u8>> {
                 let digit = |b: Option<&u8>| (*b? as char).to_digit(16);
                 (digit(bytes.next())? * 16 + digit(bytes.next())?) as u8
             }
-            b'+' if plus_is_space => b' ',
             b => b,
         });
     }
@@ -349,22 +333,6 @@ mod tests {
     }
 
     #[test]
-    fn a_form_posted_body_is_read_by_its_signed_payload() {
-        let encoded: String = WHATSAPP_READ
-            .bytes()
-            .map(|b| match b {
-                b' ' => "+".to_string(),
-                b if b.is_ascii_alphanumeric() => (b as char).to_string(),
-                b => format!("%{b:02X}"),
-            })
-            .collect();
-        let body = format!("payload={encoded}");
-        let sig = signature(WHATSAPP_READ.as_bytes(), NOW_MS);
-        let updates = at(&webhook(), Some(&sig), body.as_bytes()).unwrap();
-        assert_eq!(updates[0].status, DeliveryStatus::Read);
-    }
-
-    #[test]
     fn a_stale_or_future_signature_is_refused() {
         let webhook = webhook();
         for ts in [
@@ -451,11 +419,29 @@ mod tests {
     }
 
     #[test]
+    fn a_body_that_is_not_json_is_unauthenticated_unless_signed() {
+        let webhook = webhook();
+        let garbage = b"not json at all";
+        let other = Key::new("another key", "k").unwrap().sign(garbage);
+        let forged = format!(
+            "ts={NOW_MS};s={};s-algorithm=HmacSHA256",
+            STANDARD.encode(other)
+        );
+        assert!(matches!(
+            at(&webhook, Some(&forged), garbage),
+            Err(WebhookError::Unauthenticated(_))
+        ));
+        assert!(matches!(
+            at(&webhook, Some(&signature(garbage, NOW_MS)), garbage),
+            Err(WebhookError::Malformed(_))
+        ));
+    }
+
+    #[test]
     fn percent_decoding_refuses_a_broken_escape() {
-        assert_eq!(percent_decoded(b"a%3Db+c", true), Some(b"a=b c".to_vec()));
-        assert_eq!(percent_decoded(b"a+c", false), Some(b"a+c".to_vec()));
-        assert_eq!(percent_decoded(b"%3", false), None);
-        assert_eq!(percent_decoded(b"%zz", false), None);
+        assert_eq!(percent_decoded(b"a%3Db+c"), Some(b"a=b+c".to_vec()));
+        assert_eq!(percent_decoded(b"%3"), None);
+        assert_eq!(percent_decoded(b"%zz"), None);
     }
 
     #[test]

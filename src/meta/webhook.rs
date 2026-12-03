@@ -192,7 +192,7 @@ impl InboundWebhook for MetaWebhook {
                     .messages
                     .iter()
                     .filter_map(|message| Incoming::deserialize(message).ok())
-                    .filter_map(move |message| message.inbound(value))
+                    .filter_map(move |message| message.inbound(&value))
             })
             .collect())
     }
@@ -241,13 +241,13 @@ struct Notification {
 
 impl Notification {
     /// The `messages` changes of a WhatsApp Business Account's notification.
-    fn values(&self) -> impl Iterator<Item = &ChangeValue> {
+    fn values(&self) -> impl Iterator<Item = ChangeValue<'_>> {
         self.entry
             .iter()
             .filter(|_| self.object == "whatsapp_business_account")
             .flat_map(|entry| entry.changes.iter())
             .filter(|change| change.field == "messages")
-            .filter_map(|change| change.value.as_ref())
+            .map(|change| ChangeValue::of(&change.value))
     }
 }
 
@@ -261,24 +261,31 @@ struct Entry {
 struct Change {
     #[serde(default)]
     field: String,
-    value: Option<ChangeValue>,
+    #[serde(default)]
+    value: Value,
 }
 
-#[derive(Deserialize)]
-struct ChangeValue {
-    #[serde(default)]
-    metadata: Value,
-    #[serde(default)]
-    contacts: Vec<Value>,
-    #[serde(default)]
-    messages: Vec<Value>,
-    #[serde(default)]
-    statuses: Vec<Value>,
+/// A `messages` change's value, each part of it as Meta wrote it.
+struct ChangeValue<'a> {
+    metadata: &'a Value,
+    contacts: &'a [Value],
+    messages: &'a [Value],
+    statuses: &'a [Value],
 }
 
-impl ChangeValue {
+impl<'a> ChangeValue<'a> {
+    fn of(value: &'a Value) -> Self {
+        let list = |name: &str| value[name].as_array().map_or(&[][..], Vec::as_slice);
+        Self {
+            metadata: &value["metadata"],
+            contacts: list("contacts"),
+            messages: list("messages"),
+            statuses: list("statuses"),
+        }
+    }
+
     fn metadata(&self) -> Option<Metadata> {
-        Metadata::deserialize(&self.metadata).ok()
+        Metadata::deserialize(self.metadata).ok()
     }
 
     /// The business phone number's id.
@@ -633,7 +640,6 @@ mod tests {
             "{",
             r#"{"entry":7}"#,
             r#"{"object":7}"#,
-            r#"{"entry":[{"changes":[{"field":"messages","value":{"statuses":7}}]}]}"#,
             deep.as_str(),
         ] {
             let result = statuses(body);
@@ -643,6 +649,13 @@ mod tests {
             );
         }
         assert_eq!(statuses("[]"), Ok(vec![]));
+        for body in [
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":7}}]}]}"#,
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":null}},{"field":"account_update","value":{"messages":"x"}}]}]}"#,
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":7}]}]}"#,
+        ] {
+            assert_eq!(statuses(body), Ok(vec![]), "{body}");
+        }
         let huge_time = r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[{"id":"w","status":"read","timestamp":"18446744073709551615"}]}}]}]}"#;
         assert_eq!(statuses(huge_time).unwrap()[0].at, None);
         let big = "x".repeat(64 * 1024 + 1);

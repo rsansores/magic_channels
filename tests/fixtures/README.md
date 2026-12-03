@@ -51,7 +51,4 @@ place too.
 The signature scheme (`producer-signature: ts=<ms>;s=<URL-encoded base64
 HMAC-SHA256 of the body under the agent's authentication key>;s-algorithm=HmacSHA256`)
 is the reference's "Securing Webhooks" section and its sample code, which
-sign the raw body. A third-party integration
-([supercheck-io/supercheck#785](https://github.com/supercheck-io/supercheck/pull/785))
-met the body posted as a form, its JSON in a `payload` field and that field
-signed; the webhook takes either.
+sign the raw body.
