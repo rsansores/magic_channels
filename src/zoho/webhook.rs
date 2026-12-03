@@ -1,6 +1,6 @@
 use crate::signature::{bounded, Key};
 use crate::{
-    DeliveryStatus, DeliveryUpdate, DeliveryWebhook, Webhook, WebhookError, DEFAULT_MAX_BODY,
+    DeliveryStatus, DeliveryUpdate, DeliveryWebhook, WebhookError, WebhookRequest, DEFAULT_MAX_BODY,
 };
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -12,8 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// `ts=<ms>;s=<signature>;s-algorithm=HmacSHA256`.
 pub const SIGNATURE_HEADER: &str = "producer-signature";
 
-/// How far a request's signing time may be from the receiver's clock
-/// unless told.
+/// How far the time a request says it was signed at may be from the
+/// receiver's clock unless told.
 pub const DEFAULT_TOLERANCE: Duration = Duration::from_secs(5 * 60);
 
 /// The webhook of a Zoho CPaaS (ZeptoMail) agent: a [`DeliveryWebhook`] for
@@ -23,14 +23,19 @@ pub const DEFAULT_TOLERANCE: Duration = Duration::from_secs(5 * 60);
 /// the messages people send in, so this is no
 /// [`InboundWebhook`](crate::InboundWebhook).
 ///
-/// ```
-/// use magic_channels::zoho::ZohoWebhook;
-/// use magic_channels::{DeliveryStatus, DeliveryWebhook, Webhook};
+/// Zoho signs the body alone, not the time beside it, so a request taken
+/// off the wire can be posted again with a fresh time and its signature
+/// still holds: the signature proves the update is Zoho's, not that it is
+/// new. A receiver drops what it has seen by message id and status.
 ///
-/// # fn run(signature: Option<&str>, body: &[u8]) -> Result<(), magic_channels::WebhookError> {
+/// ```
+/// use magic_channels::zoho::{ZohoWebhook, SIGNATURE_HEADER};
+/// use magic_channels::{DeliveryStatus, DeliveryWebhook, WebhookRequest};
+///
+/// # fn run(signature: &str, body: &[u8]) -> Result<(), magic_channels::WebhookError> {
 /// let webhook = ZohoWebhook::builder("<the agent's authentication key>").build()?;
-/// // `signature` is the request's `webhook.signature_header()`, `body` its raw bytes.
-/// for update in webhook.parse_status(signature, body)? {
+/// let request = WebhookRequest::new(body).header(SIGNATURE_HEADER, signature);
+/// for update in webhook.parse_status(&request)? {
 ///     if update.status == DeliveryStatus::Failed {
 ///         println!("{:?} failed: {:?}", update.reference, update.reason);
 ///     }
@@ -73,17 +78,14 @@ impl ZohoWebhook {
         }
     }
 
-    /// The JSON Zoho signed, once `signature` is the agent's and fresh at
-    /// `now`. Zoho signs the body; a body posted as a form signs its
-    /// `payload` field instead, and either is taken.
-    fn read(
-        &self,
-        signature: Option<&str>,
-        body: &[u8],
-        now: SystemTime,
-    ) -> Result<Value, WebhookError> {
+    /// The JSON Zoho signed, once the request's signature is the agent's
+    /// and its time within the tolerance of `now`. Zoho's reference signs
+    /// the raw body; integrations that met a body posted as a form, its JSON
+    /// in a `payload` field, sign that field, so it is taken too.
+    fn read(&self, request: &WebhookRequest<'_>, now: SystemTime) -> Result<Value, WebhookError> {
+        let body = request.body();
         bounded(body, self.max_body)?;
-        let signature = signature.ok_or_else(|| {
+        let signature = request.get(SIGNATURE_HEADER).ok_or_else(|| {
             WebhookError::Unauthenticated(format!("no {SIGNATURE_HEADER} header"))
         })?;
         let (signed_at, tag) = parts(signature)?;
@@ -110,11 +112,11 @@ impl ZohoWebhook {
 
     fn parse_status_at(
         &self,
-        signature: Option<&str>,
-        body: &[u8],
+        request: &WebhookRequest<'_>,
         now: SystemTime,
     ) -> Result<Vec<DeliveryUpdate>, WebhookError> {
-        let notification = self.read(signature, body, now)?;
+        let notification = self.read(request, now)?;
+        let account = notification["mailagent_key"].as_str();
         let names: Vec<&str> = list(&notification["event_name"])
             .filter_map(Value::as_str)
             .collect();
@@ -122,15 +124,17 @@ impl ZohoWebhook {
             .enumerate()
             .flat_map(|(i, message)| {
                 let name = names.get(i).or(names.first()).copied().unwrap_or_default();
-                list(&message["event_data"]).filter_map(move |data| update(name, message, data))
+                list(&message["event_data"])
+                    .filter_map(move |data| update(name, message, data, account))
             })
             .collect())
     }
 }
 
 impl ZohoWebhookBuilder {
-    /// How far a request's signing time may be from the receiver's clock,
-    /// either way, before it is refused as a replay.
+    /// How far the time a request says it was signed at may be from the
+    /// receiver's clock, either way, before it is refused. Zoho does not
+    /// sign that time, so this refuses stale requests, not replayed ones.
     pub fn tolerance(mut self, tolerance: Duration) -> Self {
         self.tolerance = tolerance;
         self
@@ -152,24 +156,18 @@ impl ZohoWebhookBuilder {
     }
 }
 
-impl Webhook for ZohoWebhook {
-    fn signature_header(&self) -> &'static str {
-        SIGNATURE_HEADER
-    }
-}
-
 impl DeliveryWebhook for ZohoWebhook {
     /// A WhatsApp message delivered, read or undelivered; a mail delivered
     /// (to the recipient's server), opened or clicked (read), or bounced,
-    /// soft or hard (failed). A spam complaint, an SMS or a call is left
-    /// out. Zoho's `request_id` is the message id, and its time is not
-    /// read.
+    /// soft or hard (failed: Zoho does not say it tries a soft bounce
+    /// again). A spam complaint, an SMS or a call is left out. Zoho's
+    /// `request_id` is the message id and its agent the account; the time
+    /// is not read, its format being undocumented.
     fn parse_status(
         &self,
-        signature: Option<&str>,
-        body: &[u8],
+        request: &WebhookRequest<'_>,
     ) -> Result<Vec<DeliveryUpdate>, WebhookError> {
-        self.parse_status_at(signature, body, SystemTime::now())
+        self.parse_status_at(request, SystemTime::now())
     }
 }
 
@@ -263,7 +261,12 @@ fn status(kind: &str) -> Option<DeliveryStatus> {
 }
 
 /// The update one `event_data` of `message` tells, the event `name`d.
-fn update(name: &str, message: &Value, data: &Value) -> Option<DeliveryUpdate> {
+fn update(
+    name: &str,
+    message: &Value,
+    data: &Value,
+    account: Option<&str>,
+) -> Option<DeliveryUpdate> {
     let status = data["object"]
         .as_str()
         .and_then(|object| status(&kind(object)))
@@ -276,28 +279,25 @@ fn update(name: &str, message: &Value, data: &Value) -> Option<DeliveryUpdate> {
     } else {
         email
     };
-    let recipient = text(&whatsapp["to"])
+    let mut update = DeliveryUpdate::new(text(&message["request_id"])?, status);
+    update.reference = info["client_reference"].as_str().map(String::from);
+    update.account = account.map(String::from);
+    update.recipient = text(&whatsapp["to"])
         .or_else(|| text(&details["bounced_recipient"]))
         .or_else(|| list(&email["to"]).find_map(|to| text(&to["email_address"]["address"])));
-    let reason = (status == DeliveryStatus::Failed).then(|| {
-        [
+    if status == DeliveryStatus::Failed {
+        let reason = [
+            &details["error_code"],
             &details["reason"],
             &details["diagnostic_message"],
-            &details["error_code"],
         ]
         .into_iter()
         .filter_map(|v| text(v).or_else(|| v.as_i64().map(|n| n.to_string())))
         .collect::<Vec<_>>()
-        .join(": ")
-    });
-    Some(DeliveryUpdate {
-        message_id: text(&message["request_id"])?,
-        reference: text(&info["client_reference"]),
-        recipient,
-        status,
-        at: None,
-        reason: reason.filter(|r| !r.is_empty()),
-    })
+        .join(": ");
+        update.reason = Some(reason).filter(|r| !r.is_empty());
+    }
+    Some(update)
 }
 
 #[cfg(test)]
@@ -317,6 +317,18 @@ mod tests {
             .unwrap()
     }
 
+    fn at(
+        webhook: &ZohoWebhook,
+        signature: Option<&str>,
+        body: &[u8],
+    ) -> Result<Vec<DeliveryUpdate>, WebhookError> {
+        let mut request = WebhookRequest::new(body);
+        if let Some(signature) = signature {
+            request = request.header(SIGNATURE_HEADER, signature);
+        }
+        webhook.parse_status_at(&request, now())
+    }
+
     fn signature(signed: &[u8], ts: u64) -> String {
         let tag = Key::new("auth-key", "k").unwrap().sign(signed);
         let s = STANDARD.encode(tag).replace('=', "%3D");
@@ -328,9 +340,7 @@ mod tests {
     #[test]
     fn a_signed_fresh_body_is_read() {
         let sig = signature(WHATSAPP_READ.as_bytes(), NOW_MS - 1_000);
-        let updates = webhook()
-            .parse_status_at(Some(&sig), WHATSAPP_READ.as_bytes(), now())
-            .unwrap();
+        let updates = at(&webhook(), Some(&sig), WHATSAPP_READ.as_bytes()).unwrap();
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0].message_id, "r-1");
         assert_eq!(updates[0].reference.as_deref(), Some("order-42"));
@@ -350,9 +360,7 @@ mod tests {
             .collect();
         let body = format!("payload={encoded}");
         let sig = signature(WHATSAPP_READ.as_bytes(), NOW_MS);
-        let updates = webhook()
-            .parse_status_at(Some(&sig), body.as_bytes(), now())
-            .unwrap();
+        let updates = at(&webhook(), Some(&sig), body.as_bytes()).unwrap();
         assert_eq!(updates[0].status, DeliveryStatus::Read);
     }
 
@@ -368,7 +376,7 @@ mod tests {
             let sig = signature(WHATSAPP_READ.as_bytes(), ts);
             assert!(
                 matches!(
-                    webhook.parse_status_at(Some(&sig), WHATSAPP_READ.as_bytes(), now()),
+                    at(&webhook, Some(&sig), WHATSAPP_READ.as_bytes()),
                     Err(WebhookError::Unauthenticated(_))
                 ),
                 "{ts}"
@@ -393,14 +401,14 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    webhook.parse_status_at(Some(&header), WHATSAPP_READ.as_bytes(), now()),
+                    at(&webhook, Some(&header), WHATSAPP_READ.as_bytes()),
                     Err(WebhookError::Unauthenticated(_))
                 ),
                 "{header}"
             );
         }
         assert!(matches!(
-            webhook.parse_status_at(None, WHATSAPP_READ.as_bytes(), now()),
+            at(&webhook, None, WHATSAPP_READ.as_bytes()),
             Err(WebhookError::Unauthenticated(_))
         ));
     }
@@ -413,7 +421,7 @@ mod tests {
             let sig = signature(body.as_bytes(), NOW_MS);
             assert!(
                 matches!(
-                    webhook.parse_status_at(Some(&sig), body.as_bytes(), now()),
+                    at(&webhook, Some(&sig), body.as_bytes()),
                     Err(WebhookError::Malformed(_))
                 ),
                 "{body:.20}"
@@ -429,7 +437,7 @@ mod tests {
         ] {
             let sig = signature(body.as_bytes(), NOW_MS);
             assert_eq!(
-                webhook.parse_status_at(Some(&sig), body.as_bytes(), now()),
+                at(&webhook, Some(&sig), body.as_bytes()),
                 Ok(vec![]),
                 "{body}"
             );
@@ -437,7 +445,7 @@ mod tests {
         let big = "x".repeat(64 * 1024 + 1);
         let sig = signature(big.as_bytes(), NOW_MS);
         assert_eq!(
-            webhook.parse_status_at(Some(&sig), big.as_bytes(), now()),
+            at(&webhook, Some(&sig), big.as_bytes()),
             Err(WebhookError::TooLarge(64 * 1024))
         );
     }

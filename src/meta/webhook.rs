@@ -1,9 +1,11 @@
 use crate::signature::{bounded, Key};
 use crate::{
     Attachment, AttachmentKind, DeliveryStatus, DeliveryUpdate, DeliveryWebhook, InboundMessage,
-    InboundWebhook, Webhook, WebhookError, DEFAULT_MAX_BODY,
+    InboundWebhook, WebhookError, WebhookRequest, DEFAULT_MAX_BODY,
 };
 use serde::Deserialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
@@ -12,20 +14,25 @@ use subtle::ConstantTimeEq;
 /// HMAC-SHA256 of the body under the app secret.
 pub const SIGNATURE_HEADER: &str = "X-Hub-Signature-256";
 
-/// The webhook of a Meta app subscribed to its WhatsApp Business Account's
+/// The webhook of a Meta app subscribed to its WhatsApp Business Accounts'
 /// `messages`: a [`DeliveryWebhook`] and an [`InboundWebhook`], and the
 /// answer to Meta's subscription check.
 ///
-/// ```
-/// use magic_channels::meta::MetaWebhook;
-/// use magic_channels::{InboundWebhook, Webhook};
+/// One app's webhook receives the events of every phone number it is
+/// subscribed for: each update and message names its number's id as
+/// `account`, the `phone_number_id` a [`MetaWhatsApp`](super::MetaWhatsApp)
+/// is built with.
 ///
-/// # fn run(signature: Option<&str>, body: &[u8]) -> Result<(), magic_channels::WebhookError> {
+/// ```
+/// use magic_channels::meta::{MetaWebhook, SIGNATURE_HEADER};
+/// use magic_channels::{InboundWebhook, WebhookRequest};
+///
+/// # fn run(signature: &str, body: &[u8]) -> Result<(), magic_channels::WebhookError> {
 /// let webhook = MetaWebhook::builder("<app secret>")
 ///     .verify_token("<verify token>")
 ///     .build()?;
-/// // `signature` is the request's `webhook.signature_header()`, `body` its raw bytes.
-/// for message in webhook.parse_inbound(signature, body)? {
+/// let request = WebhookRequest::new(body).header(SIGNATURE_HEADER, signature);
+/// for message in webhook.parse_inbound(&request)? {
 ///     println!("{} says {:?}", message.from, message.text);
 /// }
 /// # Ok(())
@@ -84,8 +91,9 @@ impl MetaWebhook {
                 "the subscription check's mode is not `subscribe`".into(),
             ));
         }
-        let given = verify_token.unwrap_or_default().as_bytes();
-        if !bool::from(given.ct_eq(expected.bytes())) {
+        // Digests, so the comparison takes as long whatever the lengths.
+        let given = Sha256::digest(verify_token.unwrap_or_default().as_bytes());
+        if !bool::from(given.ct_eq(&Sha256::digest(expected.bytes()))) {
             return Err(WebhookError::Unauthenticated(
                 "the verify token is not the webhook's".into(),
             ));
@@ -95,13 +103,13 @@ impl MetaWebhook {
         })
     }
 
-    /// The notification in `body`, once its signature is the app's.
-    fn read(&self, signature: Option<&str>, body: &[u8]) -> Result<Notification, WebhookError> {
+    /// The notification `request` carries, once its signature is the app's.
+    fn read(&self, request: &WebhookRequest<'_>) -> Result<Notification, WebhookError> {
+        let body = request.body();
         bounded(body, self.max_body)?;
-        let signature = signature.ok_or_else(|| {
-            WebhookError::Unauthenticated(format!("no {SIGNATURE_HEADER} header"))
-        })?;
-        let tag = signature
+        let tag = request
+            .get(SIGNATURE_HEADER)
+            .ok_or_else(|| WebhookError::Unauthenticated(format!("no {SIGNATURE_HEADER} header")))?
             .trim()
             .strip_prefix("sha256=")
             .and_then(hex)
@@ -144,46 +152,46 @@ impl MetaWebhookBuilder {
     }
 }
 
-impl Webhook for MetaWebhook {
-    fn signature_header(&self) -> &'static str {
-        SIGNATURE_HEADER
-    }
-}
-
 impl DeliveryWebhook for MetaWebhook {
-    /// Every status in the notification: `sent`, `delivered`, `read`,
+    /// Every status the notification carries: `sent`, `delivered`, `read`,
     /// `played` (a voice message, which is read) and `failed`, the reason
     /// of a failure in Meta's words.
     fn parse_status(
         &self,
-        signature: Option<&str>,
-        body: &[u8],
+        request: &WebhookRequest<'_>,
     ) -> Result<Vec<DeliveryUpdate>, WebhookError> {
         Ok(self
-            .read(signature, body)?
+            .read(request)?
             .values()
-            .flat_map(|value| value.statuses.iter())
-            .filter_map(Status::update)
+            .flat_map(|value| {
+                let account = value.account();
+                value
+                    .statuses
+                    .iter()
+                    .filter_map(|status| Status::deserialize(status).ok())
+                    .filter_map(move |status| status.update(account.clone()))
+            })
             .collect())
     }
 }
 
 impl InboundWebhook for MetaWebhook {
-    /// Every message in the notification with text, a caption, a chosen
-    /// button or list entry, or a file: from the sender's phone number, or
-    /// their business-scoped user id when Meta withholds the number.
+    /// Every message the notification carries with text, a caption, a
+    /// chosen button or list entry, or a file: from the sender's phone
+    /// number, or their business-scoped user id when Meta withholds the
+    /// number.
     fn parse_inbound(
         &self,
-        signature: Option<&str>,
-        body: &[u8],
+        request: &WebhookRequest<'_>,
     ) -> Result<Vec<InboundMessage>, WebhookError> {
         Ok(self
-            .read(signature, body)?
+            .read(request)?
             .values()
             .flat_map(|value| {
                 value
                     .messages
                     .iter()
+                    .filter_map(|message| Incoming::deserialize(message).ok())
                     .filter_map(move |message| message.inbound(value))
             })
             .collect())
@@ -220,6 +228,9 @@ fn unix(seconds: Option<&str>) -> Option<SystemTime> {
     UNIX_EPOCH.checked_add(Duration::from_secs(seconds))
 }
 
+/// A notification: its envelope is read strictly, each status, message,
+/// contact and metadata in it on its own, so one Meta writes in a shape the
+/// crate does not know is left out rather than losing the rest.
 #[derive(Deserialize)]
 struct Notification {
     #[serde(default)]
@@ -255,18 +266,41 @@ struct Change {
 
 #[derive(Deserialize)]
 struct ChangeValue {
-    metadata: Option<Metadata>,
     #[serde(default)]
-    contacts: Vec<Contact>,
+    metadata: Value,
     #[serde(default)]
-    messages: Vec<Incoming>,
+    contacts: Vec<Value>,
     #[serde(default)]
-    statuses: Vec<Status>,
+    messages: Vec<Value>,
+    #[serde(default)]
+    statuses: Vec<Value>,
+}
+
+impl ChangeValue {
+    fn metadata(&self) -> Option<Metadata> {
+        Metadata::deserialize(&self.metadata).ok()
+    }
+
+    /// The business phone number's id.
+    fn account(&self) -> Option<String> {
+        self.metadata().and_then(|m| m.phone_number_id)
+    }
+
+    /// The profile name of the contact `from` is.
+    fn name_of(&self, from: &str) -> Option<String> {
+        self.contacts
+            .iter()
+            .filter_map(|c| Contact::deserialize(c).ok())
+            .find(|c| c.wa_id.as_deref() == Some(from) || c.user_id.as_deref() == Some(from))
+            .and_then(|c| c.profile)
+            .and_then(|p| p.name)
+    }
 }
 
 #[derive(Deserialize)]
 struct Metadata {
     display_phone_number: Option<String>,
+    phone_number_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -309,7 +343,7 @@ struct ErrorData {
 }
 
 impl Status {
-    fn update(&self) -> Option<DeliveryUpdate> {
+    fn update(self, account: Option<String>) -> Option<DeliveryUpdate> {
         let status = match self.status.as_deref()? {
             "sent" => DeliveryStatus::Sent,
             "delivered" => DeliveryStatus::Delivered,
@@ -324,14 +358,13 @@ impl Status {
         }
         .or(self.recipient_user_id.as_deref())
         .map(e164);
-        Some(DeliveryUpdate {
-            message_id: self.id.clone()?,
-            reference: self.biz_opaque_callback_data.clone(),
-            recipient,
-            status,
-            at: unix(self.timestamp.as_deref()),
-            reason: self.errors.first().map(StatusError::reason),
-        })
+        let mut update = DeliveryUpdate::new(self.id?, status);
+        update.reference = self.biz_opaque_callback_data;
+        update.account = account;
+        update.recipient = recipient;
+        update.at = unix(self.timestamp.as_deref());
+        update.reason = self.errors.first().map(StatusError::reason);
+        Some(update)
     }
 }
 
@@ -356,6 +389,7 @@ struct Incoming {
     id: Option<String>,
     from: Option<String>,
     from_user_id: Option<String>,
+    group_id: Option<String>,
     timestamp: Option<String>,
     #[serde(rename = "type")]
     kind: Option<String>,
@@ -392,6 +426,7 @@ struct Media {
 #[derive(Deserialize)]
 struct Button {
     text: Option<String>,
+    payload: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -402,77 +437,71 @@ struct Interactive {
 
 #[derive(Deserialize)]
 struct Reply {
+    id: Option<String>,
     title: Option<String>,
 }
 
 impl Incoming {
-    fn inbound(&self, value: &ChangeValue) -> Option<InboundMessage> {
+    fn inbound(self, value: &ChangeValue) -> Option<InboundMessage> {
         let from = self
             .from
-            .as_deref()
-            .or(self.from_user_id.as_deref())
+            .clone()
+            .or_else(|| self.from_user_id.clone())
             .filter(|f| !f.is_empty())?;
-        let (text, attachment) = match self.kind.as_deref()? {
-            "text" => (self.text.as_ref().and_then(|t| t.body.clone()), None),
-            "button" => (self.button.as_ref().and_then(|b| b.text.clone()), None),
-            "interactive" => (
-                self.interactive.as_ref().and_then(|i| {
-                    i.button_reply
-                        .as_ref()
-                        .or(i.list_reply.as_ref())
-                        .and_then(|r| r.title.clone())
-                }),
-                None,
-            ),
-            "image" => self.media(&self.image, AttachmentKind::Image),
-            "audio" => self.media(&self.audio, AttachmentKind::Audio),
-            "video" => self.media(&self.video, AttachmentKind::Video),
-            "document" => self.media(&self.document, AttachmentKind::Document),
-            "sticker" => self.media(&self.sticker, AttachmentKind::Sticker),
+        let (text, choice, attachment) = match self.kind.as_deref()? {
+            "text" => (self.text.and_then(|t| t.body), None, None),
+            "button" => {
+                let button = self.button?;
+                (button.text, button.payload, None)
+            }
+            "interactive" => {
+                let interactive = self.interactive?;
+                let reply = interactive.button_reply.or(interactive.list_reply)?;
+                (reply.title, reply.id, None)
+            }
+            "image" => media(self.image, AttachmentKind::Image),
+            "audio" => media(self.audio, AttachmentKind::Audio),
+            "video" => media(self.video, AttachmentKind::Video),
+            "document" => media(self.document, AttachmentKind::Document),
+            "sticker" => media(self.sticker, AttachmentKind::Sticker),
             _ => return None,
         };
-        if text.is_none() && attachment.is_none() {
+        if text.is_none() && choice.is_none() && attachment.is_none() {
             return None;
         }
-        let name = value
-            .contacts
-            .iter()
-            .find(|c| c.wa_id.as_deref() == Some(from) || c.user_id.as_deref() == Some(from))
-            .and_then(|c| c.profile.as_ref())
-            .and_then(|p| p.name.clone());
-        Some(InboundMessage {
-            id: self.id.clone()?,
-            from: e164(from),
-            name,
-            to: value
-                .metadata
-                .as_ref()
-                .and_then(|m| m.display_phone_number.as_deref())
-                .map(e164),
-            text,
-            attachments: attachment.into_iter().collect(),
-            reply_to: self.context.as_ref().and_then(|c| c.id.clone()),
-            at: unix(self.timestamp.as_deref()),
-        })
+        let metadata = value.metadata();
+        let mut message = InboundMessage::new(self.id?, e164(&from));
+        message.name = value.name_of(&from);
+        message.account = metadata.as_ref().and_then(|m| m.phone_number_id.clone());
+        message.to = metadata
+            .and_then(|m| m.display_phone_number)
+            .map(|n| e164(&n));
+        message.group = self.group_id;
+        message.text = text;
+        message.choice = choice;
+        message.attachments = attachment.into_iter().collect();
+        message.reply_to = self.context.and_then(|c| c.id);
+        message.at = unix(self.timestamp.as_deref());
+        Some(message)
     }
+}
 
-    fn media(
-        &self,
-        media: &Option<Media>,
-        kind: AttachmentKind,
-    ) -> (Option<String>, Option<Attachment>) {
-        let Some(media) = media else {
-            return (None, None);
-        };
-        let attachment = media.id.clone().map(|id| Attachment {
-            kind,
-            id,
-            mime_type: media.mime_type.clone(),
-            filename: media.filename.clone(),
-            url: media.url.clone(),
-        });
-        (media.caption.clone(), attachment)
-    }
+/// The caption of a file and the file.
+fn media(
+    media: Option<Media>,
+    kind: AttachmentKind,
+) -> (Option<String>, Option<String>, Option<Attachment>) {
+    let Some(media) = media else {
+        return (None, None, None);
+    };
+    let attachment = media.id.map(|id| {
+        let mut attachment = Attachment::new(kind, id);
+        attachment.mime_type = media.mime_type;
+        attachment.filename = media.filename;
+        attachment.url = media.url;
+        attachment
+    });
+    (media.caption, None, attachment)
 }
 
 #[cfg(test)]
@@ -493,6 +522,20 @@ mod tests {
         format!("sha256={hex}")
     }
 
+    fn statuses(body: &str) -> Result<Vec<DeliveryUpdate>, WebhookError> {
+        let signature = signed(body);
+        webhook().parse_status(
+            &WebhookRequest::new(body.as_bytes()).header(SIGNATURE_HEADER, &signature),
+        )
+    }
+
+    fn messages(body: &str) -> Result<Vec<InboundMessage>, WebhookError> {
+        let signature = signed(body);
+        webhook().parse_inbound(
+            &WebhookRequest::new(body.as_bytes()).header(SIGNATURE_HEADER, &signature),
+        )
+    }
+
     #[test]
     fn hex_reads_either_case_and_refuses_anything_else() {
         assert_eq!(hex("00ffA0"), Some(vec![0, 255, 160]));
@@ -504,17 +547,20 @@ mod tests {
 
     #[test]
     fn a_read_status_is_read_and_a_voice_message_played_is_read_too() {
-        let body = r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[
+        let updates = statuses(
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{
+            "metadata":{"display_phone_number":"15550783881","phone_number_id":"106540352242922"},
+            "statuses":[
             {"id":"wamid.1","status":"read","timestamp":"1750030073","recipient_id":"16505551234"},
             {"id":"wamid.2","status":"played","recipient_id":"16505551234"},
             {"id":"wamid.3","status":"deleted"},
-            {"status":"read"}]}}]}]}"#;
-        let updates = webhook()
-            .parse_status(Some(&signed(body)), body.as_bytes())
-            .unwrap();
+            {"status":"read"}]}}]}]}"#,
+        )
+        .unwrap();
         assert_eq!(updates.len(), 2);
         assert_eq!(updates[0].status, DeliveryStatus::Read);
         assert_eq!(updates[0].recipient.as_deref(), Some("+16505551234"));
+        assert_eq!(updates[0].account.as_deref(), Some("106540352242922"));
         assert_eq!(
             updates[0].at,
             UNIX_EPOCH.checked_add(Duration::from_secs(1_750_030_073))
@@ -524,57 +570,83 @@ mod tests {
 
     #[test]
     fn a_status_carries_back_the_reference_the_message_was_sent_with() {
-        let body = r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[
-            {"id":"wamid.1","status":"delivered","recipient_id":"16505551234","biz_opaque_callback_data":"order-42"}]}}]}]}"#;
-        let updates = webhook()
-            .parse_status(Some(&signed(body)), body.as_bytes())
-            .unwrap();
+        let updates = statuses(
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[
+            {"id":"wamid.1","status":"delivered","recipient_id":"16505551234","biz_opaque_callback_data":"order-42"}]}}]}]}"#,
+        )
+        .unwrap();
         assert_eq!(updates[0].reference.as_deref(), Some("order-42"));
+        assert_eq!(updates[0].account, None);
+    }
+
+    #[test]
+    fn an_entry_in_an_unknown_shape_is_left_out_and_the_rest_kept() {
+        let updates = statuses(
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{
+            "metadata":"unexpected",
+            "statuses":[{"id":1,"status":"read"},{"id":"wamid.2","status":"read","timestamp":1750030073},
+            {"id":"wamid.3","status":"failed","errors":[{"code":"x"}]}, 7, {"id":"wamid.4","status":"sent"}]}}]}]}"#,
+        )
+        .unwrap();
+        let ids: Vec<_> = updates.iter().map(|u| u.message_id.as_str()).collect();
+        assert_eq!(ids, ["wamid.4"]);
+        assert_eq!(updates[0].account, None);
+        let inbound = messages(
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{
+            "contacts":[{"profile":"x"},{"wa_id":"1","profile":{"name":"Ana"}}],
+            "messages":[{"id":"a","from":"1","type":"text","text":"not an object"},
+            {"id":"b","from":"1","type":"text","text":{"body":"hi"}}]}}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(inbound.len(), 1);
+        assert_eq!(inbound[0].text.as_deref(), Some("hi"));
+        assert_eq!(inbound[0].name.as_deref(), Some("Ana"));
+    }
+
+    #[test]
+    fn a_group_message_names_its_group() {
+        let inbound = messages(
+            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{
+            "messages":[{"id":"a","from":"16505551234","group_id":"Y2FwaV9ncm91cDox","type":"text","text":{"body":"hi all"}}]}}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(inbound[0].group.as_deref(), Some("Y2FwaV9ncm91cDox"));
+        assert_eq!(inbound[0].from, "+16505551234");
     }
 
     #[test]
     fn another_object_or_field_carries_nothing() {
-        let body = r#"{"object":"page","entry":[{"changes":[{"field":"messages","value":{"statuses":[{"id":"w","status":"read"}]}}]}]}"#;
-        assert!(webhook()
-            .parse_status(Some(&signed(body)), body.as_bytes())
+        assert!(statuses(r#"{"object":"page","entry":[{"changes":[{"field":"messages","value":{"statuses":[{"id":"w","status":"read"}]}}]}]}"#)
             .unwrap()
             .is_empty());
-        let body = r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"account_update","value":{"statuses":[{"id":"w","status":"read"}]}}]}]}"#;
-        assert!(webhook()
-            .parse_status(Some(&signed(body)), body.as_bytes())
+        assert!(statuses(r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"account_update","value":{"statuses":[{"id":"w","status":"read"}]}}]}]}"#)
             .unwrap()
             .is_empty());
     }
 
     #[test]
     fn hostile_bodies_are_refused_without_a_panic() {
-        let webhook = webhook();
         let deep = format!("{}{}", "[".repeat(10_000), "]".repeat(10_000));
-        let huge_time = r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[{"id":"w","status":"read","timestamp":"18446744073709551615"}]}}]}]}"#;
         for body in [
             "",
             "null",
             "{",
             r#"{"entry":7}"#,
-            r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[{"id":1}]}}]}]}"#,
+            r#"{"object":7}"#,
+            r#"{"entry":[{"changes":[{"field":"messages","value":{"statuses":7}}]}]}"#,
             deep.as_str(),
         ] {
-            let result = webhook.parse_status(Some(&signed(body)), body.as_bytes());
+            let result = statuses(body);
             assert!(
                 matches!(result, Err(WebhookError::Malformed(_))),
                 "{body:.40}: {result:?}"
             );
         }
-        assert_eq!(webhook.parse_status(Some(&signed("[]")), b"[]"), Ok(vec![]));
-        let updates = webhook
-            .parse_status(Some(&signed(huge_time)), huge_time.as_bytes())
-            .unwrap();
-        assert_eq!(updates[0].at, None);
+        assert_eq!(statuses("[]"), Ok(vec![]));
+        let huge_time = r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"statuses":[{"id":"w","status":"read","timestamp":"18446744073709551615"}]}}]}]}"#;
+        assert_eq!(statuses(huge_time).unwrap()[0].at, None);
         let big = "x".repeat(64 * 1024 + 1);
-        assert_eq!(
-            webhook.parse_status(Some(&signed(&big)), big.as_bytes()),
-            Err(WebhookError::TooLarge(64 * 1024))
-        );
+        assert_eq!(statuses(&big), Err(WebhookError::TooLarge(64 * 1024)));
     }
 
     #[test]

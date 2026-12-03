@@ -4,8 +4,19 @@
 #![cfg(any(feature = "zoho", feature = "meta"))]
 
 use hmac::{Hmac, Mac};
-use magic_channels::{DeliveryStatus, DeliveryWebhook, WebhookError};
+use magic_channels::{
+    DeliveryStatus, DeliveryUpdate, DeliveryWebhook, WebhookError, WebhookRequest,
+};
 use sha2::Sha256;
+
+/// `body`, signed with `signature` in `header`.
+fn request<'a>(header: &'a str, signature: Option<&'a str>, body: &'a [u8]) -> WebhookRequest<'a> {
+    let request = WebhookRequest::new(body).header("Content-Type", "application/json");
+    match signature {
+        Some(signature) => request.header(header, signature),
+        None => request,
+    }
+}
 
 fn hmac(key: &str, body: &[u8]) -> Vec<u8> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
@@ -17,7 +28,7 @@ fn hmac(key: &str, body: &[u8]) -> Vec<u8> {
 mod meta {
     use super::*;
     use magic_channels::meta::{MetaWebhook, SIGNATURE_HEADER};
-    use magic_channels::{AttachmentKind, InboundWebhook, Webhook};
+    use magic_channels::{AttachmentKind, InboundMessage, InboundWebhook};
     use std::time::{Duration, UNIX_EPOCH};
 
     const SECRET: &str = "the app secret";
@@ -42,18 +53,34 @@ mod meta {
         .unwrap()
     }
 
+    fn status(
+        webhook: &MetaWebhook,
+        signature: Option<&str>,
+        body: &[u8],
+    ) -> Result<Vec<DeliveryUpdate>, WebhookError> {
+        webhook.parse_status(&request(SIGNATURE_HEADER, signature, body))
+    }
+
+    fn inbound(
+        webhook: &MetaWebhook,
+        signature: Option<&str>,
+        body: &[u8],
+    ) -> Result<Vec<InboundMessage>, WebhookError> {
+        webhook.parse_inbound(&request(SIGNATURE_HEADER, signature, body))
+    }
+
     #[test]
-    fn the_signature_is_the_hub_header() {
-        assert_eq!(webhook().signature_header(), SIGNATURE_HEADER);
-        assert_eq!(SIGNATURE_HEADER, "X-Hub-Signature-256");
+    fn the_signature_header_is_found_whatever_its_case() {
+        let body = fixture("text");
+        let signature = signature(&body);
+        let lower = WebhookRequest::new(&body).header("x-hub-signature-256", &signature);
+        assert_eq!(webhook().parse_inbound(&lower).unwrap().len(), 1);
     }
 
     #[test]
     fn sent_delivered_and_failed_statuses() {
         let body = fixture("status_sent");
-        let sent = webhook()
-            .parse_status(Some(&signature(&body)), &body)
-            .unwrap();
+        let sent = status(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(sent.len(), 1);
         assert_eq!(
             sent[0].message_id,
@@ -66,11 +93,10 @@ mod meta {
             UNIX_EPOCH.checked_add(Duration::from_secs(1_750_030_073))
         );
         assert_eq!(sent[0].reason, None);
+        assert_eq!(sent[0].account.as_deref(), Some("106540352242922"));
 
         let body = fixture("status_delivered");
-        let delivered = webhook()
-            .parse_status(Some(&signature(&body)), &body)
-            .unwrap();
+        let delivered = status(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(delivered[0].status, DeliveryStatus::Delivered);
         assert_eq!(
             delivered[0].recipient.as_deref(),
@@ -78,9 +104,7 @@ mod meta {
         );
 
         let body = fixture("status_failed");
-        let failed = webhook()
-            .parse_status(Some(&signature(&body)), &body)
-            .unwrap();
+        let failed = status(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(failed[0].status, DeliveryStatus::Failed);
         assert_eq!(
             failed[0].reason.as_deref(),
@@ -90,14 +114,12 @@ mod meta {
 
     #[test]
     fn a_status_is_no_inbound_message_and_a_message_no_status() {
-        let status = fixture("status_failed");
-        assert!(webhook()
-            .parse_inbound(Some(&signature(&status)), &status)
+        let failed = fixture("status_failed");
+        assert!(inbound(&webhook(), Some(&signature(&failed)), &failed)
             .unwrap()
             .is_empty());
         let text = fixture("text");
-        assert!(webhook()
-            .parse_status(Some(&signature(&text)), &text)
+        assert!(status(&webhook(), Some(&signature(&text)), &text)
             .unwrap()
             .is_empty());
     }
@@ -105,9 +127,7 @@ mod meta {
     #[test]
     fn a_text_from_a_phone_number_or_a_username() {
         let body = fixture("text");
-        let messages = webhook()
-            .parse_inbound(Some(&signature(&body)), &body)
-            .unwrap();
+        let messages = inbound(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(messages.len(), 1);
         let text = &messages[0];
         assert_eq!(
@@ -117,6 +137,9 @@ mod meta {
         assert_eq!(text.from, "+16505551234");
         assert_eq!(text.name.as_deref(), Some("Sheena Nelson"));
         assert_eq!(text.to.as_deref(), Some("+15550783881"));
+        assert_eq!(text.account.as_deref(), Some("106540352242922"));
+        assert_eq!(text.group, None);
+        assert_eq!(text.choice, None);
         assert_eq!(text.text.as_deref(), Some("Does it come in another color?"));
         assert!(text.attachments.is_empty());
         assert_eq!(text.reply_to, None);
@@ -126,9 +149,7 @@ mod meta {
         );
 
         let body = fixture("text_username");
-        let messages = webhook()
-            .parse_inbound(Some(&signature(&body)), &body)
-            .unwrap();
+        let messages = inbound(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(messages[0].from, "US.13491208655302741918");
         assert_eq!(messages[0].name.as_deref(), Some("Sheena Nelson"));
     }
@@ -136,9 +157,7 @@ mod meta {
     #[test]
     fn files_come_as_attachments_their_caption_as_the_text() {
         let body = fixture("image");
-        let image = &webhook()
-            .parse_inbound(Some(&signature(&body)), &body)
-            .unwrap()[0];
+        let image = &inbound(&webhook(), Some(&signature(&body)), &body).unwrap()[0];
         assert_eq!(image.text.as_deref(), Some("Taj Mahal"));
         let attachment = &image.attachments[0];
         assert_eq!(attachment.kind, AttachmentKind::Image);
@@ -151,9 +170,7 @@ mod meta {
             .starts_with("https://lookaside.fbsbx.com/"));
 
         let body = fixture("document");
-        let document = &webhook()
-            .parse_inbound(Some(&signature(&body)), &body)
-            .unwrap()[0];
+        let document = &inbound(&webhook(), Some(&signature(&body)), &body).unwrap()[0];
         assert_eq!(document.text.as_deref(), Some("my receipt"));
         assert_eq!(document.attachments[0].kind, AttachmentKind::Document);
         assert_eq!(
@@ -162,9 +179,7 @@ mod meta {
         );
 
         let body = fixture("audio");
-        let audio = &webhook()
-            .parse_inbound(Some(&signature(&body)), &body)
-            .unwrap()[0];
+        let audio = &inbound(&webhook(), Some(&signature(&body)), &body).unwrap()[0];
         assert_eq!(audio.text, None);
         assert_eq!(audio.attachments[0].kind, AttachmentKind::Audio);
         assert_eq!(
@@ -174,29 +189,31 @@ mod meta {
     }
 
     #[test]
-    fn a_chosen_button_or_list_entry_is_its_label_answering_the_message_it_was_on() {
-        for (name, label, answers) in [
+    fn a_chosen_button_or_list_entry_is_its_label_and_id_answering_the_message_it_was_on() {
+        for (name, label, id, answers) in [
             (
                 "button",
+                "Unsubscribe",
                 "Unsubscribe",
                 "wamid.HBgLMTQxMjU1NTA4MjkVAgASGBQzQUNCNjk5RDUwNUZGMUZEM0VBRAA=",
             ),
             (
                 "interactive_button_reply",
                 "Cancel",
+                "cancel-button",
                 "wamid.HBgLMTY1MDM4Nzk0MzkVAgARGBI3MEM2RUJFNkI0RENGQTVDRjUA",
             ),
             (
                 "interactive_list_reply",
                 "Priority Mail Express",
+                "priority_express",
                 "wamid.HBgLMTQxMjU1NTA4MjkVAgASGBQzQUNCNjk5RDUwNUZGMUZEM0VBRAA=",
             ),
         ] {
             let body = fixture(name);
-            let messages = webhook()
-                .parse_inbound(Some(&signature(&body)), &body)
-                .unwrap();
+            let messages = inbound(&webhook(), Some(&signature(&body)), &body).unwrap();
             assert_eq!(messages[0].text.as_deref(), Some(label), "{name}");
+            assert_eq!(messages[0].choice.as_deref(), Some(id), "{name}");
             assert_eq!(messages[0].reply_to.as_deref(), Some(answers), "{name}");
         }
     }
@@ -204,8 +221,7 @@ mod meta {
     #[test]
     fn a_reaction_carries_no_message() {
         let body = fixture("reaction");
-        assert!(webhook()
-            .parse_inbound(Some(&signature(&body)), &body)
+        assert!(inbound(&webhook(), Some(&signature(&body)), &body)
             .unwrap()
             .is_empty());
     }
@@ -231,7 +247,7 @@ mod meta {
         ] {
             assert!(
                 matches!(
-                    webhook.parse_inbound(signature.as_deref(), body),
+                    inbound(&webhook, signature.as_deref(), body),
                     Err(WebhookError::Unauthenticated(_))
                 ),
                 "{signature:?}"
@@ -239,11 +255,11 @@ mod meta {
         }
         let garbage = b"not json at all".to_vec();
         assert!(matches!(
-            webhook.parse_inbound(Some(&super::meta::signature(&garbage)), &garbage),
+            inbound(&webhook, Some(&super::meta::signature(&garbage)), &garbage),
             Err(WebhookError::Malformed(_))
         ));
         assert!(matches!(
-            webhook.parse_inbound(Some("sha256=00"), &garbage),
+            inbound(&webhook, Some("sha256=00"), &garbage),
             Err(WebhookError::Unauthenticated(_))
         ));
     }
@@ -254,10 +270,7 @@ mod meta {
         let upper = signature(&body)
             .to_uppercase()
             .replace("SHA256=", "sha256=");
-        assert_eq!(
-            webhook().parse_inbound(Some(&upper), &body).unwrap().len(),
-            1
-        );
+        assert_eq!(inbound(&webhook(), Some(&upper), &body).unwrap().len(), 1);
     }
 }
 
@@ -267,7 +280,6 @@ mod zoho {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
     use magic_channels::zoho::{ZohoWebhook, SIGNATURE_HEADER};
-    use magic_channels::Webhook;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     const KEY: &str = "the agent's authentication key";
@@ -300,18 +312,18 @@ mod zoho {
         .unwrap()
     }
 
-    #[test]
-    fn the_signature_is_the_producer_signature_header() {
-        assert_eq!(webhook().signature_header(), SIGNATURE_HEADER);
-        assert_eq!(SIGNATURE_HEADER, "producer-signature");
+    fn status(
+        webhook: &ZohoWebhook,
+        signature: Option<&str>,
+        body: &[u8],
+    ) -> Result<Vec<DeliveryUpdate>, WebhookError> {
+        webhook.parse_status(&request(SIGNATURE_HEADER, signature, body))
     }
 
     #[test]
     fn whatsapp_read_and_undelivered() {
         let body = fixture("whatsapp_read");
-        let read = webhook()
-            .parse_status(Some(&signature(&body)), &body)
-            .unwrap();
+        let read = status(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].status, DeliveryStatus::Read);
         assert_eq!(
@@ -319,26 +331,23 @@ mod zoho {
             "2d6f.72c1a4b0e8f3d5a1.m1.9b2e4c60-b191-11f1-95b1-aaa8828ce996.19a3f5c2d41"
         );
         assert_eq!(read[0].reference.as_deref(), Some("order-42"));
+        assert_eq!(read[0].account.as_deref(), Some("2d6f.72c1a4b0e8f3d5a1"));
         assert_eq!(read[0].recipient.as_deref(), Some("+15550100"));
         assert_eq!(read[0].reason, None);
 
         let body = fixture("whatsapp_undelivered");
-        let undelivered = webhook()
-            .parse_status(Some(&signature(&body)), &body)
-            .unwrap();
+        let undelivered = status(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(undelivered[0].status, DeliveryStatus::Failed);
         assert_eq!(
             undelivered[0].reason.as_deref(),
-            Some("Message failed to send because more than 24 hours have passed since the customer last replied to this number.: 131047")
+            Some("131047: Message failed to send because more than 24 hours have passed since the customer last replied to this number.")
         );
     }
 
     #[test]
     fn a_mail_bounced_or_opened_and_a_complaint_left_out() {
         let body = fixture("hardbounce");
-        let bounced = webhook()
-            .parse_status(Some(&signature(&body)), &body)
-            .unwrap();
+        let bounced = status(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(bounced[0].status, DeliveryStatus::Failed);
         assert_eq!(bounced[0].recipient.as_deref(), Some("nobody@example.net"));
         assert_eq!(bounced[0].reference.as_deref(), Some("invoice-7"));
@@ -348,15 +357,12 @@ mod zoho {
         );
 
         let body = fixture("email_open");
-        let opened = webhook()
-            .parse_status(Some(&signature(&body)), &body)
-            .unwrap();
+        let opened = status(&webhook(), Some(&signature(&body)), &body).unwrap();
         assert_eq!(opened[0].status, DeliveryStatus::Read);
         assert_eq!(opened[0].recipient.as_deref(), Some("ana@example.com"));
 
         let body = fixture("fbl_complaint");
-        assert!(webhook()
-            .parse_status(Some(&signature(&body)), &body)
+        assert!(status(&webhook(), Some(&signature(&body)), &body)
             .unwrap()
             .is_empty());
     }
@@ -382,7 +388,7 @@ mod zoho {
         ] {
             assert!(
                 matches!(
-                    webhook.parse_status(signature.as_deref(), body),
+                    status(&webhook, signature.as_deref(), body),
                     Err(WebhookError::Unauthenticated(_))
                 ),
                 "{signature:?}"
@@ -399,8 +405,7 @@ mod zoho {
             .build()
             .unwrap();
         assert_eq!(
-            lenient
-                .parse_status(Some(&signature_at(KEY, &body, old)), &body)
+            status(&lenient, Some(&signature_at(KEY, &body, old)), &body)
                 .unwrap()
                 .len(),
             1

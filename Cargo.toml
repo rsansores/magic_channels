@@ -51,6 +51,10 @@ name = "meta_whatsapp"
 required-features = ["meta"]
 
 [[example]]
+name = "meta_webhook"
+required-features = ["meta"]
+
+[[example]]
 name = "mattermost"
 required-features = ["mattermost"]
 

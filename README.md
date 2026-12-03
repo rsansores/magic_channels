@@ -132,23 +132,25 @@ with, the variables read from its body.
 
 A provider tells how the messages sent fared, and brings the ones people
 send in, through its webhook: a request to a URL the caller serves. The
-crate serves nothing; the caller's HTTP server hands the request's raw body
-and its signature header to the provider's webhook, which checks the
-signature before it reads the body.
+crate serves nothing; the caller's HTTP server hands the request — its raw
+body, byte for byte, and its headers — to the provider's webhook as a
+`WebhookRequest`, and the webhook checks that it comes from the provider
+before it reads the body.
 
 - `DeliveryWebhook::parse_status` gives a `DeliveryUpdate` per message: its
   `DeliveryStatus` (`Sent`, `Delivered`, `Read`, `Failed`, with the
-  provider's reason), its recipient, and the `reference` the message was
-  sent with — set with `Message::reference`, it is how an update is matched
-  to what was sent.
+  provider's reason), its recipient, the account it went from, and the
+  `reference` it was sent with — set with `Message::reference`, it is how an
+  update is matched to what was sent.
 - `InboundWebhook::parse_inbound` gives an `InboundMessage` per message
-  sent in: who from, its text, its `Attachment`s (the provider keeps the
-  files; an attachment is its id), and the message it answers.
+  sent in: who from, the account it reached, its text, the id of the button
+  or list entry chosen, its `Attachment`s (the provider keeps the files; an
+  attachment is its id), and the message it answers.
 
-| Provider            | Signature header                      | `DeliveryWebhook` | `InboundWebhook` |
+| Provider            | Checked with                          | `DeliveryWebhook` | `InboundWebhook` |
 | ------------------- | ------------------------------------- | ----------------- | ---------------- |
 | `meta::MetaWebhook` | `X-Hub-Signature-256`, the app secret | yes               | yes              |
-| `zoho::ZohoWebhook` | `producer-signature`, the agent's authentication key, within a tolerance of the clock | yes | no: Zoho has no webhook for messages sent in |
+| `zoho::ZohoWebhook` | `producer-signature`, the agent's authentication key | yes | no: Zoho has no webhook for messages sent in |
 | Mattermost          | —                                     | no                | no               |
 
 A provider that has no such webhook does not implement the trait, so asking
@@ -157,23 +159,25 @@ and refuses with `WebhookError::NotConfigured`.
 
 ```rust
 use magic_channels::meta::MetaWebhook;
-use magic_channels::{DeliveryStatus, DeliveryWebhook, InboundWebhook, Webhook, WebhookError};
+use magic_channels::{DeliveryStatus, DeliveryWebhook, InboundWebhook, WebhookError, WebhookRequest};
 
-/// What a receiver does with a request Meta posted: `header` reads one of
-/// its headers, `body` is its raw body. Any error answers 4xx, and nothing
-/// in the request was acted on.
+/// What a receiver does with a request Meta posted: `headers` are its
+/// headers, `body` its raw body. An error answers 4xx, and nothing in the
+/// request was acted on.
 fn receive(
     webhook: &MetaWebhook,
-    header: impl Fn(&str) -> Option<String>,
+    headers: &[(String, String)],
     body: &[u8],
 ) -> Result<(), WebhookError> {
-    let signature = header(webhook.signature_header());
-    for update in webhook.parse_status(signature.as_deref(), body)? {
+    let request = headers
+        .iter()
+        .fold(WebhookRequest::new(body), |r, (name, value)| r.header(name, value));
+    for update in webhook.parse_status(&request)? {
         if update.status == DeliveryStatus::Failed {
             println!("{:?} failed: {:?}", update.reference, update.reason);
         }
     }
-    for message in webhook.parse_inbound(signature.as_deref(), body)? {
+    for message in webhook.parse_inbound(&request)? {
         println!("{} wrote {:?}", message.from, message.text);
     }
     Ok(())
@@ -184,9 +188,14 @@ Meta checks the URL before it posts to it: a `GET` with `hub.mode`,
 `hub.verify_token` and `hub.challenge`, which
 `MetaWebhook::verify_subscription` answers with the challenge when the
 token is the one the webhook was built with.
+[`examples/meta_webhook.rs`](examples/meta_webhook.rs) reads a request
+saved to a file.
 
-A provider retries a request not answered with a 2xx, so the same update or
-message can arrive twice: its id is what tells.
+A provider retries a request not answered with a 2xx, and its updates can
+arrive out of order: the same update or message can come twice, and its id
+(and status) is what tells. A signature proves the request is the
+provider's, not that it is new — Zoho's does not even cover the time it
+carries.
 
 ## Adding a provider
 
@@ -260,6 +269,12 @@ The rules every provider keeps, so a caller can swap one for another:
    a subject), and for a variable the message has no value for.
 4. **Take configuration from the caller,** never from the environment; and
    never print a secret, `Debug` included.
+5. **Check a webhook request before reading it:** refuse a body over its
+   bound (`TooLarge`), then a missing or wrong signature, compared in
+   constant time (`Unauthenticated`), and only then parse. An event of a
+   kind the crate does not model, or written in a shape it does not read,
+   is left out, never an error that loses the rest of the request; a
+   provider without a kind of webhook does not implement its trait.
 
 [`examples/custom_provider.rs`](examples/custom_provider.rs) is a mailer that
 prints instead of sending, chosen at start-up beside `Disabled`.

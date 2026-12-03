@@ -30,13 +30,15 @@ body under the app secret>`) and the subscription check are from
 
 ## Zoho (`zoho/`)
 
-Zoho publishes no verbatim webhook body: its
-[webhook reference](https://www.zoho.com/cpaas/help/webhooks.html) (Zoho
-CPaaS, formerly ZeptoMail; retrieved 2026-12-03) lists every field of each
+Zoho publishes no verbatim webhook body: the
+[webhook reference](https://www.zoho.com/cpaas/help/webhooks.html) of Zoho
+CPaaS (where ZeptoMail's own webhook page, `zoho.com/zeptomail/help/webhooks.html`,
+now serves the same content; retrieved 2026-12-03) lists every field of each
 event, and these bodies are assembled from that list, field for field, with
 example values. `event_name`, `event_message`, `event_data` and `details`
-are arrays, as Zoho sends them; the reference does not say so, and the
-webhook reads a single object in their place too.
+are arrays, as integrations that read Zoho's real requests model them; the
+reference does not say so, and the webhook reads a single object in their
+place too.
 
 | File | Event |
 | --- | --- |
@@ -48,4 +50,8 @@ webhook reads a single object in their place too.
 
 The signature scheme (`producer-signature: ts=<ms>;s=<URL-encoded base64
 HMAC-SHA256 of the body under the agent's authentication key>;s-algorithm=HmacSHA256`)
-is the reference's "Securing Webhooks" section and its sample code.
+is the reference's "Securing Webhooks" section and its sample code, which
+sign the raw body. A third-party integration
+([supercheck-io/supercheck#785](https://github.com/supercheck-io/supercheck/pull/785))
+met the body posted as a form, its JSON in a `payload` field and that field
+signed; the webhook takes either.

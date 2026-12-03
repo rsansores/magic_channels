@@ -88,7 +88,7 @@ pub use error::SendError;
 pub use message::{render, variables_of, Body, Content, Message, Template, Variables};
 pub use webhook::{
     Attachment, AttachmentKind, DeliveryStatus, DeliveryUpdate, DeliveryWebhook, InboundMessage,
-    InboundWebhook, Webhook, WebhookError, DEFAULT_MAX_BODY,
+    InboundWebhook, WebhookError, WebhookRequest, DEFAULT_MAX_BODY,
 };
 
 /// How long a provider waits for an answer before it gives a send up, unless
@@ -154,24 +154,14 @@ impl TemplateCatalog for Disabled {
     }
 }
 
-impl Webhook for Disabled {
-    fn signature_header(&self) -> &'static str {
-        ""
-    }
-}
-
 impl DeliveryWebhook for Disabled {
-    fn parse_status(&self, _: Option<&str>, _: &[u8]) -> Result<Vec<DeliveryUpdate>, WebhookError> {
+    fn parse_status(&self, _: &WebhookRequest<'_>) -> Result<Vec<DeliveryUpdate>, WebhookError> {
         Err(WebhookError::NotConfigured("delivery status".into()))
     }
 }
 
 impl InboundWebhook for Disabled {
-    fn parse_inbound(
-        &self,
-        _: Option<&str>,
-        _: &[u8],
-    ) -> Result<Vec<InboundMessage>, WebhookError> {
+    fn parse_inbound(&self, _: &WebhookRequest<'_>) -> Result<Vec<InboundMessage>, WebhookError> {
         Err(WebhookError::NotConfigured("inbound messages".into()))
     }
 }
@@ -203,11 +193,11 @@ mod tests {
         let status: Arc<dyn DeliveryWebhook> = Arc::new(Disabled);
         let inbound: Arc<dyn InboundWebhook> = Arc::new(Disabled);
         assert!(matches!(
-            status.parse_status(None, b"{}"),
+            status.parse_status(&WebhookRequest::new(b"{}")),
             Err(WebhookError::NotConfigured(_))
         ));
         assert!(matches!(
-            inbound.parse_inbound(None, b"{}"),
+            inbound.parse_inbound(&WebhookRequest::new(b"{}")),
             Err(WebhookError::NotConfigured(_))
         ));
     }

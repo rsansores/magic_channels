@@ -166,7 +166,7 @@ impl Message {
 
     /// The message, with the caller's `reference` for it: Zoho takes up to
     /// 100 characters, Meta up to 512, and a longer one is
-    /// [`SendError::Invalid`] at the send.
+    /// [`SendError::Invalid`] at the send, as a blank one is.
     pub fn reference(mut self, reference: impl Into<String>) -> Self {
         self.reference = Some(reference.into());
         self
@@ -196,11 +196,14 @@ impl Message {
         }
     }
 
-    /// The caller's reference, or [`SendError::Invalid`] when it is longer
-    /// than the `most` characters the provider keeps.
+    /// The caller's reference, or [`SendError::Invalid`] when it is blank
+    /// or longer than the `most` characters the provider keeps.
     #[cfg(any(feature = "zoho", feature = "meta"))]
     pub(crate) fn reference_within(&self, most: usize) -> Result<Option<&str>, SendError> {
         match self.reference.as_deref() {
+            Some(r) if r.trim().is_empty() => {
+                Err(SendError::Invalid("a reference cannot be blank".into()))
+            }
             Some(r) if r.chars().count() > most => Err(SendError::Invalid(format!(
                 "a reference is at most {most} characters"
             ))),

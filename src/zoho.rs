@@ -380,6 +380,11 @@ mod tests {
             whatsapp_body("+15550142", template, &message).unwrap_err(),
             SendError::Invalid("a reference is at most 100 characters".into())
         );
+        let blank = Message::new("ana@example.com", Body::text("Hi").subject("Hi")).reference(" ");
+        assert_eq!(
+            mail_body("a@example.com", None, &blank).unwrap_err(),
+            SendError::Invalid("a reference cannot be blank".into())
+        );
         let unreferenced = Message::new("ana@example.com", Body::text("Hi").subject("Hi"));
         assert!(mail_body("a@example.com", None, &unreferenced)
             .unwrap()
