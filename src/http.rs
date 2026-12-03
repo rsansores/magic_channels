@@ -45,21 +45,32 @@ pub(crate) fn required(value: String, what: &str) -> Result<String, SendError> {
 }
 
 /// `url` without the slashes it ends with, or [`SendError::NotConfigured`]
-/// naming `what` when it is blank or not an `http(s)` URL.
+/// naming `what` when it is blank or not a base a path can follow: an
+/// `http(s)` URL with a host, and no query, fragment or credentials.
 pub(crate) fn base_url(url: String, what: &str) -> Result<String, SendError> {
     let url = required(url, what)?.trim_end_matches('/').to_string();
+    let base = |u: &reqwest::Url| {
+        matches!(u.scheme(), "http" | "https")
+            && u.has_host()
+            && u.query().is_none()
+            && u.fragment().is_none()
+            && u.username().is_empty()
+            && u.password().is_none()
+    };
     match reqwest::Url::parse(&url) {
-        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.has_host() => Ok(url),
+        Ok(parsed) if base(&parsed) => Ok(url),
         _ => Err(SendError::NotConfigured(format!(
             "{what} is not an http(s) URL: {url}"
         ))),
     }
 }
 
-/// An HTTP client whose every request gives up after `timeout`.
+/// An HTTP client whose every request gives up after `timeout`, and follows
+/// no redirect: a provider's 3xx is an answer, not a new place to send to.
 pub(crate) fn client(timeout: Duration) -> Result<reqwest::Client, SendError> {
     reqwest::Client::builder()
         .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| SendError::NotConfigured(format!("the HTTP client: {e}")))
 }
@@ -128,7 +139,19 @@ mod tests {
             base_url(" https://api.example.com/ ".into(), "the URL").unwrap(),
             "https://api.example.com"
         );
-        for wrong in ["api.example.com", "ftp://api.example.com", "https://", ""] {
+        assert_eq!(
+            base_url("https://api.example.com/v24.0/".into(), "the URL").unwrap(),
+            "https://api.example.com/v24.0"
+        );
+        for wrong in [
+            "api.example.com",
+            "ftp://api.example.com",
+            "https://",
+            "",
+            "https://api.example.com?x=1",
+            "https://api.example.com#part",
+            "https://user:pass@api.example.com",
+        ] {
             assert!(
                 matches!(
                     base_url(wrong.into(), "the URL"),

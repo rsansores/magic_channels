@@ -117,9 +117,9 @@ with, the variables read from its body.
 
 | `SendError`     | Meaning                                                    | `is_transient` |
 | --------------- | ---------------------------------------------------------- | -------------- |
-| `NotConfigured` | a key, a sender or a host is missing or malformed; or the channel is off | no |
+| `NotConfigured` | a key, a sender or a host is missing, or a key or a host cannot be used; or the channel is off | no |
 | `Invalid`       | the message cannot go as it is (a missing variable, a mail without a subject, content the channel does not carry) | no |
-| `Refused`       | the provider answered no (a 4xx other than 429)            | no             |
+| `Refused`       | the provider answered no (a 4xx other than 429), or with something not acted on (a redirect) | no |
 | `Failed`        | the provider failed or is busy (a 5xx, a 429)              | **yes**        |
 | `Timeout`       | no answer in time — it may have been sent                  | no             |
 | `Unreachable`   | the provider could not be reached, or its answer read      | no             |

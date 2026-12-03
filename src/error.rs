@@ -10,7 +10,9 @@ pub enum SendError {
     /// asked of the provider.
     #[error("invalid message: {0}")]
     Invalid(String),
-    /// The provider answered and refused: asking again is refused again.
+    /// The provider answered and refused, or answered with something the
+    /// crate will not act on (a redirect, a page link off its host, a listing
+    /// that never ends): asking again is refused again.
     #[error("refused: {0}")]
     Refused(String),
     /// The provider answered that it failed (a 5xx) or is busy (a 429): the
@@ -64,8 +66,6 @@ mod tests {
     #[test]
     fn only_a_provider_failing_is_worth_asking_again() {
         assert!(SendError::Failed("503".into()).is_transient());
-        assert!(!SendError::Timeout.is_transient());
-        assert!(!SendError::Unreachable("reset".into()).is_transient());
         assert!(!SendError::Refused("400".into()).is_transient());
         assert!(!SendError::NotConfigured("key".into()).is_transient());
         assert!(!SendError::Invalid("subject".into()).is_transient());

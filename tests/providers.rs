@@ -236,6 +236,30 @@ mod meta_paging {
         assert_eq!(second.header("authorization"), Some("Bearer t0ken"));
     }
 
+    /// Meta answers, then stalls halfway through the body: the read timing
+    /// out is a timeout like any other, never worth asking again.
+    #[tokio::test]
+    async fn an_answer_that_stalls_halfway_is_a_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read(&mut socket).await;
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n{\"data\":[";
+            socket.write_all(head.as_bytes()).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let catalog = MetaWhatsApp::builder("t0ken", "1055")
+            .business_account("77")
+            .graph_url(url)
+            .timeout(std::time::Duration::from_millis(300))
+            .build()
+            .unwrap();
+        let err = catalog.list().await.unwrap_err();
+        assert_eq!(err, SendError::Timeout);
+        assert!(!err.is_transient());
+    }
+
     #[tokio::test]
     async fn a_next_page_on_another_host_is_refused_not_followed() {
         let away =
@@ -261,6 +285,19 @@ mod mattermost {
     use super::*;
     use magic_channels::mattermost::Mattermost;
     use magic_channels::{Body, Chat, Message, SendError};
+
+    #[tokio::test]
+    async fn a_redirect_is_refused_not_followed() {
+        let (url, mut seen) = serve(&[(301, "{}")]).await;
+        let chat = Mattermost::builder("b0t", url).build().unwrap();
+        let err = chat
+            .post(&Message::new("ch1", Body::text("hi")))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, SendError::Refused(_)), "{err:?}");
+        seen.recv().await.unwrap();
+        assert!(seen.try_recv().is_err());
+    }
 
     #[tokio::test]
     async fn a_post_goes_to_the_channel_as_the_bot() {

@@ -18,8 +18,10 @@ The first release.
   provider that answered it failed or is busy (a 5xx, a 429). A timeout is
   never transient. `SendError::from_status` makes that classification for a
   provider written outside the crate.
-- **Configuration checked at build.** A blank or malformed key, sender or
-  URL is `NotConfigured` from the builder, never a failure on every send.
+- **Configuration checked at build.** A blank key, sender or URL, a key no
+  header can carry, or a URL no path can follow is `NotConfigured` from the
+  builder, never a failure on every send. A provider's redirect is not
+  followed: it is `Refused`.
 - **Providers**, one cargo feature each, configured only through their
   builders, each send bounded by a timeout (`DEFAULT_TIMEOUT`, 10 s):
   - `zoho`: `ZohoMail` (ZeptoMail or Zoho CPaaS) and `ZohoWhatsApp` (Zoho
