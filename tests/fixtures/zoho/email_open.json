@@ -1,0 +1,47 @@
+{
+  "event_name": ["email_open"],
+  "event_message": [
+    {
+      "email_info": {
+        "email_reference": "2d6f.72c1a4b0e8f3d5a1.m1.7f3a9d10-b191-11f1-95b1-aaa8828ce996.19a3f5c3a12@bounce.example.com",
+        "client_reference": "invoice-8",
+        "is_smtp_trigger": false,
+        "subject": "Order A-1043",
+        "bounce_address": "bounce@bounce.example.com",
+        "from": { "address": "orders@example.com", "name": "Example orders" },
+        "to": [{ "email_address": { "address": "ana@example.com", "name": "Ana" } }],
+        "processed_time": "2026-12-03T10:20:00.000Z",
+        "object": "email"
+      },
+      "event_data": [
+        {
+          "details": [
+            {
+              "email_client": { "name": "Thunderbird", "version": "140.0" },
+              "modified_time": "2026-12-03T10:31:12.000Z",
+              "ip_location_info": {
+                "zipcode": "97000",
+                "country_code": "MX",
+                "city": "Merida",
+                "latitude": "20.97",
+                "country_name": "Mexico",
+                "ip_address": "192.0.2.10",
+                "time_zone": "America/Merida",
+                "region": "Yucatan",
+                "longitude": "-89.62"
+              },
+              "browser": { "name": "Firefox", "version": "140.0" },
+              "operating_system": { "name": "Linux", "version": "" },
+              "time": "2026-12-03T10:31:12.000Z",
+              "device": { "name": "Desktop" }
+            }
+          ],
+          "object": "email_open"
+        }
+      ],
+      "request_id": "2d6f.72c1a4b0e8f3d5a1.m1.7f3a9d10-b191-11f1-95b1-aaa8828ce996.19a3f5c3a12"
+    }
+  ],
+  "mailagent_key": "2d6f.72c1a4b0e8f3d5a1",
+  "webhook_request_id": "2d6f.72c1a4b0e8f3d5a1.wh.8e1b5f30-b191-11f1-95b1-aaa8828ce996"
+}

@@ -39,15 +39,23 @@
 //! # }
 //! ```
 //!
+//! What a provider says back comes through its webhook: a
+//! [`DeliveryWebhook`] reads how messages fared into [`DeliveryUpdate`]s,
+//! an [`InboundWebhook`] the messages people send in into
+//! [`InboundMessage`]s, each once the request's signature is the
+//! provider's.
+//!
 //! # Features
 //!
 //! None is on by default; with none, the crate is the traits, the message
 //! and [`Disabled`].
 //!
-//! - `zoho`: [`zoho::ZohoMail`] (email through ZeptoMail or Zoho CPaaS) and
-//!   [`zoho::ZohoWhatsApp`] (WhatsApp templates through Zoho CPaaS).
+//! - `zoho`: [`zoho::ZohoMail`] (email through ZeptoMail or Zoho CPaaS),
+//!   [`zoho::ZohoWhatsApp`] (WhatsApp templates through Zoho CPaaS), and
+//!   [`zoho::ZohoWebhook`], their delivery status.
 //! - `meta`: [`meta::MetaWhatsApp`], WhatsApp through Meta's Cloud API, and
-//!   its [`TemplateCatalog`].
+//!   its [`TemplateCatalog`]; [`meta::MetaWebhook`], delivery status and
+//!   inbound messages.
 //! - `mattermost`: [`mattermost::Mattermost`], posts in a channel.
 //!
 //! # Public dependencies
@@ -61,6 +69,7 @@
 mod catalog;
 mod error;
 mod message;
+mod webhook;
 
 #[cfg(any(feature = "zoho", feature = "meta", feature = "mattermost"))]
 mod http;
@@ -68,6 +77,8 @@ mod http;
 pub mod mattermost;
 #[cfg(feature = "meta")]
 pub mod meta;
+#[cfg(any(feature = "zoho", feature = "meta"))]
+mod signature;
 #[cfg(feature = "zoho")]
 pub mod zoho;
 
@@ -75,6 +86,10 @@ pub use async_trait::async_trait;
 pub use catalog::{Category, NewTemplate, RemoteTemplate, TemplateCatalog};
 pub use error::SendError;
 pub use message::{render, variables_of, Body, Content, Message, Template, Variables};
+pub use webhook::{
+    Attachment, AttachmentKind, DeliveryStatus, DeliveryUpdate, DeliveryWebhook, InboundMessage,
+    InboundWebhook, WebhookError, WebhookRequest, DEFAULT_MAX_BODY,
+};
 
 /// How long a provider waits for an answer before it gives a send up, unless
 /// told otherwise.
@@ -139,6 +154,18 @@ impl TemplateCatalog for Disabled {
     }
 }
 
+impl DeliveryWebhook for Disabled {
+    fn parse_status(&self, _: &WebhookRequest<'_>) -> Result<Vec<DeliveryUpdate>, WebhookError> {
+        Err(WebhookError::NotConfigured("delivery status".into()))
+    }
+}
+
+impl InboundWebhook for Disabled {
+    fn parse_inbound(&self, _: &WebhookRequest<'_>) -> Result<Vec<InboundMessage>, WebhookError> {
+        Err(WebhookError::NotConfigured("inbound messages".into()))
+    }
+}
+
 #[cfg(all(doctest, feature = "zoho", feature = "meta", feature = "mattermost"))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
@@ -163,5 +190,15 @@ mod tests {
             assert!(matches!(err, SendError::NotConfigured(_)));
             assert!(!err.is_transient());
         }
+        let status: Arc<dyn DeliveryWebhook> = Arc::new(Disabled);
+        let inbound: Arc<dyn InboundWebhook> = Arc::new(Disabled);
+        assert!(matches!(
+            status.parse_status(&WebhookRequest::new(b"{}")),
+            Err(WebhookError::NotConfigured(_))
+        ));
+        assert!(matches!(
+            inbound.parse_inbound(&WebhookRequest::new(b"{}")),
+            Err(WebhookError::NotConfigured(_))
+        ));
     }
 }

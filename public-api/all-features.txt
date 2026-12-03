@@ -31,6 +31,39 @@ impl core::marker::UnsafeUnpin for magic_channels::mattermost::MattermostBuilder
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::mattermost::MattermostBuilder
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::mattermost::MattermostBuilder
 pub mod magic_channels::meta
+pub struct magic_channels::meta::MetaWebhook
+impl magic_channels::meta::MetaWebhook
+pub fn magic_channels::meta::MetaWebhook::builder(impl core::convert::Into<alloc::string::String>) -> magic_channels::meta::MetaWebhookBuilder
+pub fn magic_channels::meta::MetaWebhook::verify_subscription<'a>(&self, core::option::Option<&str>, core::option::Option<&str>, core::option::Option<&'a str>) -> core::result::Result<&'a str, magic_channels::WebhookError>
+impl core::clone::Clone for magic_channels::meta::MetaWebhook
+pub fn magic_channels::meta::MetaWebhook::clone(&self) -> Self
+impl core::fmt::Debug for magic_channels::meta::MetaWebhook
+pub fn magic_channels::meta::MetaWebhook::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::DeliveryWebhook for magic_channels::meta::MetaWebhook
+pub fn magic_channels::meta::MetaWebhook::parse_status(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::DeliveryUpdate>, magic_channels::WebhookError>
+impl magic_channels::InboundWebhook for magic_channels::meta::MetaWebhook
+pub fn magic_channels::meta::MetaWebhook::parse_inbound(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::InboundMessage>, magic_channels::WebhookError>
+impl core::marker::Freeze for magic_channels::meta::MetaWebhook
+impl core::marker::Send for magic_channels::meta::MetaWebhook
+impl core::marker::Sync for magic_channels::meta::MetaWebhook
+impl core::marker::Unpin for magic_channels::meta::MetaWebhook
+impl core::marker::UnsafeUnpin for magic_channels::meta::MetaWebhook
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::meta::MetaWebhook
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::meta::MetaWebhook
+pub struct magic_channels::meta::MetaWebhookBuilder
+impl magic_channels::meta::MetaWebhookBuilder
+pub fn magic_channels::meta::MetaWebhookBuilder::build(self) -> core::result::Result<magic_channels::meta::MetaWebhook, magic_channels::WebhookError>
+pub fn magic_channels::meta::MetaWebhookBuilder::max_body(self, usize) -> Self
+pub fn magic_channels::meta::MetaWebhookBuilder::verify_token(self, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::fmt::Debug for magic_channels::meta::MetaWebhookBuilder
+pub fn magic_channels::meta::MetaWebhookBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for magic_channels::meta::MetaWebhookBuilder
+impl core::marker::Send for magic_channels::meta::MetaWebhookBuilder
+impl core::marker::Sync for magic_channels::meta::MetaWebhookBuilder
+impl core::marker::Unpin for magic_channels::meta::MetaWebhookBuilder
+impl core::marker::UnsafeUnpin for magic_channels::meta::MetaWebhookBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::meta::MetaWebhookBuilder
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::meta::MetaWebhookBuilder
 pub struct magic_channels::meta::MetaWhatsApp
 impl magic_channels::meta::MetaWhatsApp
 pub fn magic_channels::meta::MetaWhatsApp::builder(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> magic_channels::meta::MetaWhatsAppBuilder
@@ -66,6 +99,7 @@ impl core::marker::UnsafeUnpin for magic_channels::meta::MetaWhatsAppBuilder
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::meta::MetaWhatsAppBuilder
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::meta::MetaWhatsAppBuilder
 pub const magic_channels::meta::DEFAULT_GRAPH_URL: &str
+pub const magic_channels::meta::SIGNATURE_HEADER: &str
 pub mod magic_channels::zoho
 pub struct magic_channels::zoho::ZohoMail
 impl magic_channels::zoho::ZohoMail
@@ -98,6 +132,36 @@ impl core::marker::Unpin for magic_channels::zoho::ZohoMailBuilder
 impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoMailBuilder
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoMailBuilder
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoMailBuilder
+pub struct magic_channels::zoho::ZohoWebhook
+impl magic_channels::zoho::ZohoWebhook
+pub fn magic_channels::zoho::ZohoWebhook::builder(impl core::convert::Into<alloc::string::String>) -> magic_channels::zoho::ZohoWebhookBuilder
+impl core::clone::Clone for magic_channels::zoho::ZohoWebhook
+pub fn magic_channels::zoho::ZohoWebhook::clone(&self) -> Self
+impl core::fmt::Debug for magic_channels::zoho::ZohoWebhook
+pub fn magic_channels::zoho::ZohoWebhook::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::DeliveryWebhook for magic_channels::zoho::ZohoWebhook
+pub fn magic_channels::zoho::ZohoWebhook::parse_status(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::DeliveryUpdate>, magic_channels::WebhookError>
+impl core::marker::Freeze for magic_channels::zoho::ZohoWebhook
+impl core::marker::Send for magic_channels::zoho::ZohoWebhook
+impl core::marker::Sync for magic_channels::zoho::ZohoWebhook
+impl core::marker::Unpin for magic_channels::zoho::ZohoWebhook
+impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoWebhook
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoWebhook
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoWebhook
+pub struct magic_channels::zoho::ZohoWebhookBuilder
+impl magic_channels::zoho::ZohoWebhookBuilder
+pub fn magic_channels::zoho::ZohoWebhookBuilder::build(self) -> core::result::Result<magic_channels::zoho::ZohoWebhook, magic_channels::WebhookError>
+pub fn magic_channels::zoho::ZohoWebhookBuilder::max_body(self, usize) -> Self
+pub fn magic_channels::zoho::ZohoWebhookBuilder::tolerance(self, core::time::Duration) -> Self
+impl core::fmt::Debug for magic_channels::zoho::ZohoWebhookBuilder
+pub fn magic_channels::zoho::ZohoWebhookBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for magic_channels::zoho::ZohoWebhookBuilder
+impl core::marker::Send for magic_channels::zoho::ZohoWebhookBuilder
+impl core::marker::Sync for magic_channels::zoho::ZohoWebhookBuilder
+impl core::marker::Unpin for magic_channels::zoho::ZohoWebhookBuilder
+impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoWebhookBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoWebhookBuilder
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoWebhookBuilder
 pub struct magic_channels::zoho::ZohoWhatsApp
 impl magic_channels::zoho::ZohoWhatsApp
 pub fn magic_channels::zoho::ZohoWhatsApp::builder(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> magic_channels::zoho::ZohoWhatsAppBuilder
@@ -128,7 +192,33 @@ impl core::marker::Unpin for magic_channels::zoho::ZohoWhatsAppBuilder
 impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoWhatsAppBuilder
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoWhatsAppBuilder
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoWhatsAppBuilder
+pub const magic_channels::zoho::DEFAULT_TOLERANCE: core::time::Duration
 pub const magic_channels::zoho::DEFAULT_URL: &str
+pub const magic_channels::zoho::SIGNATURE_HEADER: &str
+#[non_exhaustive] pub enum magic_channels::AttachmentKind
+pub magic_channels::AttachmentKind::Audio
+pub magic_channels::AttachmentKind::Document
+pub magic_channels::AttachmentKind::Image
+pub magic_channels::AttachmentKind::Sticker
+pub magic_channels::AttachmentKind::Video
+impl core::clone::Clone for magic_channels::AttachmentKind
+pub fn magic_channels::AttachmentKind::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::AttachmentKind
+impl core::cmp::PartialEq for magic_channels::AttachmentKind
+pub fn magic_channels::AttachmentKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::AttachmentKind
+pub fn magic_channels::AttachmentKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for magic_channels::AttachmentKind
+pub fn magic_channels::AttachmentKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for magic_channels::AttachmentKind
+impl core::marker::StructuralPartialEq for magic_channels::AttachmentKind
+impl core::marker::Freeze for magic_channels::AttachmentKind
+impl core::marker::Send for magic_channels::AttachmentKind
+impl core::marker::Sync for magic_channels::AttachmentKind
+impl core::marker::Unpin for magic_channels::AttachmentKind
+impl core::marker::UnsafeUnpin for magic_channels::AttachmentKind
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::AttachmentKind
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::AttachmentKind
 #[non_exhaustive] pub enum magic_channels::Category
 pub magic_channels::Category::Marketing
 pub magic_channels::Category::Utility
@@ -172,6 +262,29 @@ impl core::marker::Unpin for magic_channels::Content
 impl core::marker::UnsafeUnpin for magic_channels::Content
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Content
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::Content
+#[non_exhaustive] pub enum magic_channels::DeliveryStatus
+pub magic_channels::DeliveryStatus::Delivered
+pub magic_channels::DeliveryStatus::Failed
+pub magic_channels::DeliveryStatus::Read
+pub magic_channels::DeliveryStatus::Sent
+impl core::clone::Clone for magic_channels::DeliveryStatus
+pub fn magic_channels::DeliveryStatus::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::DeliveryStatus
+impl core::cmp::PartialEq for magic_channels::DeliveryStatus
+pub fn magic_channels::DeliveryStatus::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::DeliveryStatus
+pub fn magic_channels::DeliveryStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for magic_channels::DeliveryStatus
+pub fn magic_channels::DeliveryStatus::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for magic_channels::DeliveryStatus
+impl core::marker::StructuralPartialEq for magic_channels::DeliveryStatus
+impl core::marker::Freeze for magic_channels::DeliveryStatus
+impl core::marker::Send for magic_channels::DeliveryStatus
+impl core::marker::Sync for magic_channels::DeliveryStatus
+impl core::marker::Unpin for magic_channels::DeliveryStatus
+impl core::marker::UnsafeUnpin for magic_channels::DeliveryStatus
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::DeliveryStatus
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::DeliveryStatus
 #[non_exhaustive] pub enum magic_channels::SendError
 pub magic_channels::SendError::Failed(alloc::string::String)
 pub magic_channels::SendError::Invalid(alloc::string::String)
@@ -200,6 +313,52 @@ impl core::marker::Unpin for magic_channels::SendError
 impl core::marker::UnsafeUnpin for magic_channels::SendError
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::SendError
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::SendError
+#[non_exhaustive] pub enum magic_channels::WebhookError
+pub magic_channels::WebhookError::Malformed(alloc::string::String)
+pub magic_channels::WebhookError::NotConfigured(alloc::string::String)
+pub magic_channels::WebhookError::TooLarge(usize)
+pub magic_channels::WebhookError::Unauthenticated(alloc::string::String)
+impl core::clone::Clone for magic_channels::WebhookError
+pub fn magic_channels::WebhookError::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::WebhookError
+impl core::cmp::PartialEq for magic_channels::WebhookError
+pub fn magic_channels::WebhookError::eq(&self, &Self) -> bool
+impl core::error::Error for magic_channels::WebhookError
+impl core::fmt::Debug for magic_channels::WebhookError
+pub fn magic_channels::WebhookError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for magic_channels::WebhookError
+pub fn magic_channels::WebhookError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::WebhookError
+impl core::marker::Freeze for magic_channels::WebhookError
+impl core::marker::Send for magic_channels::WebhookError
+impl core::marker::Sync for magic_channels::WebhookError
+impl core::marker::Unpin for magic_channels::WebhookError
+impl core::marker::UnsafeUnpin for magic_channels::WebhookError
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::WebhookError
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::WebhookError
+#[non_exhaustive] pub struct magic_channels::Attachment
+pub magic_channels::Attachment::filename: core::option::Option<alloc::string::String>
+pub magic_channels::Attachment::id: alloc::string::String
+pub magic_channels::Attachment::kind: magic_channels::AttachmentKind
+pub magic_channels::Attachment::mime_type: core::option::Option<alloc::string::String>
+pub magic_channels::Attachment::url: core::option::Option<alloc::string::String>
+impl magic_channels::Attachment
+pub fn magic_channels::Attachment::new(magic_channels::AttachmentKind, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for magic_channels::Attachment
+pub fn magic_channels::Attachment::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::Attachment
+impl core::cmp::PartialEq for magic_channels::Attachment
+pub fn magic_channels::Attachment::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::Attachment
+pub fn magic_channels::Attachment::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::Attachment
+impl core::marker::Freeze for magic_channels::Attachment
+impl core::marker::Send for magic_channels::Attachment
+impl core::marker::Sync for magic_channels::Attachment
+impl core::marker::Unpin for magic_channels::Attachment
+impl core::marker::UnsafeUnpin for magic_channels::Attachment
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Attachment
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Attachment
 #[non_exhaustive] pub struct magic_channels::Body
 pub magic_channels::Body::html: core::option::Option<alloc::string::String>
 pub magic_channels::Body::subject: core::option::Option<alloc::string::String>
@@ -226,6 +385,31 @@ impl core::marker::Unpin for magic_channels::Body
 impl core::marker::UnsafeUnpin for magic_channels::Body
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Body
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::Body
+#[non_exhaustive] pub struct magic_channels::DeliveryUpdate
+pub magic_channels::DeliveryUpdate::account: core::option::Option<alloc::string::String>
+pub magic_channels::DeliveryUpdate::at: core::option::Option<std::time::SystemTime>
+pub magic_channels::DeliveryUpdate::message_id: alloc::string::String
+pub magic_channels::DeliveryUpdate::reason: core::option::Option<alloc::string::String>
+pub magic_channels::DeliveryUpdate::recipient: core::option::Option<alloc::string::String>
+pub magic_channels::DeliveryUpdate::reference: core::option::Option<alloc::string::String>
+pub magic_channels::DeliveryUpdate::status: magic_channels::DeliveryStatus
+impl magic_channels::DeliveryUpdate
+pub fn magic_channels::DeliveryUpdate::new(impl core::convert::Into<alloc::string::String>, magic_channels::DeliveryStatus) -> Self
+impl core::clone::Clone for magic_channels::DeliveryUpdate
+pub fn magic_channels::DeliveryUpdate::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::DeliveryUpdate
+impl core::cmp::PartialEq for magic_channels::DeliveryUpdate
+pub fn magic_channels::DeliveryUpdate::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::DeliveryUpdate
+pub fn magic_channels::DeliveryUpdate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::DeliveryUpdate
+impl core::marker::Freeze for magic_channels::DeliveryUpdate
+impl core::marker::Send for magic_channels::DeliveryUpdate
+impl core::marker::Sync for magic_channels::DeliveryUpdate
+impl core::marker::Unpin for magic_channels::DeliveryUpdate
+impl core::marker::UnsafeUnpin for magic_channels::DeliveryUpdate
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::DeliveryUpdate
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::DeliveryUpdate
 pub struct magic_channels::Disabled
 impl core::clone::Clone for magic_channels::Disabled
 pub fn magic_channels::Disabled::clone(&self) -> Self
@@ -236,6 +420,10 @@ pub fn magic_channels::Disabled::fmt(&self, &mut core::fmt::Formatter<'_>) -> co
 impl core::marker::Copy for magic_channels::Disabled
 impl magic_channels::Chat for magic_channels::Disabled
 pub fn magic_channels::Disabled::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::DeliveryWebhook for magic_channels::Disabled
+pub fn magic_channels::Disabled::parse_status(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::DeliveryUpdate>, magic_channels::WebhookError>
+impl magic_channels::InboundWebhook for magic_channels::Disabled
+pub fn magic_channels::Disabled::parse_inbound(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::InboundMessage>, magic_channels::WebhookError>
 impl magic_channels::Mailer for magic_channels::Disabled
 pub fn magic_channels::Disabled::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 impl magic_channels::TemplateCatalog for magic_channels::Disabled
@@ -250,13 +438,44 @@ impl core::marker::Unpin for magic_channels::Disabled
 impl core::marker::UnsafeUnpin for magic_channels::Disabled
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Disabled
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::Disabled
+#[non_exhaustive] pub struct magic_channels::InboundMessage
+pub magic_channels::InboundMessage::account: core::option::Option<alloc::string::String>
+pub magic_channels::InboundMessage::at: core::option::Option<std::time::SystemTime>
+pub magic_channels::InboundMessage::attachments: alloc::vec::Vec<magic_channels::Attachment>
+pub magic_channels::InboundMessage::choice: core::option::Option<alloc::string::String>
+pub magic_channels::InboundMessage::from: alloc::string::String
+pub magic_channels::InboundMessage::group: core::option::Option<alloc::string::String>
+pub magic_channels::InboundMessage::id: alloc::string::String
+pub magic_channels::InboundMessage::name: core::option::Option<alloc::string::String>
+pub magic_channels::InboundMessage::reply_to: core::option::Option<alloc::string::String>
+pub magic_channels::InboundMessage::text: core::option::Option<alloc::string::String>
+pub magic_channels::InboundMessage::to: core::option::Option<alloc::string::String>
+impl magic_channels::InboundMessage
+pub fn magic_channels::InboundMessage::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for magic_channels::InboundMessage
+pub fn magic_channels::InboundMessage::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::InboundMessage
+impl core::cmp::PartialEq for magic_channels::InboundMessage
+pub fn magic_channels::InboundMessage::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::InboundMessage
+pub fn magic_channels::InboundMessage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::InboundMessage
+impl core::marker::Freeze for magic_channels::InboundMessage
+impl core::marker::Send for magic_channels::InboundMessage
+impl core::marker::Sync for magic_channels::InboundMessage
+impl core::marker::Unpin for magic_channels::InboundMessage
+impl core::marker::UnsafeUnpin for magic_channels::InboundMessage
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::InboundMessage
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::InboundMessage
 #[non_exhaustive] pub struct magic_channels::Message
 pub magic_channels::Message::content: magic_channels::Content
+pub magic_channels::Message::reference: core::option::Option<alloc::string::String>
 pub magic_channels::Message::to: alloc::string::String
 pub magic_channels::Message::variables: magic_channels::Variables
 impl magic_channels::Message
 pub fn magic_channels::Message::missing(&self, &[alloc::string::String]) -> alloc::vec::Vec<alloc::string::String>
 pub fn magic_channels::Message::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<magic_channels::Content>) -> Self
+pub fn magic_channels::Message::reference(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn magic_channels::Message::with(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for magic_channels::Message
 pub fn magic_channels::Message::clone(&self) -> Self
@@ -348,6 +567,24 @@ impl core::marker::Unpin for magic_channels::Template
 impl core::marker::UnsafeUnpin for magic_channels::Template
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Template
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::Template
+pub struct magic_channels::WebhookRequest<'a>
+impl<'a> magic_channels::WebhookRequest<'a>
+pub fn magic_channels::WebhookRequest<'a>::body(&self) -> &'a [u8]
+pub fn magic_channels::WebhookRequest<'a>::get(&self, &str) -> core::option::Option<&'a str>
+pub fn magic_channels::WebhookRequest<'a>::header(self, &'a str, &'a str) -> Self
+pub fn magic_channels::WebhookRequest<'a>::new(&'a [u8]) -> Self
+impl<'a> core::clone::Clone for magic_channels::WebhookRequest<'a>
+pub fn magic_channels::WebhookRequest<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for magic_channels::WebhookRequest<'a>
+pub fn magic_channels::WebhookRequest<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Freeze for magic_channels::WebhookRequest<'a>
+impl<'a> core::marker::Send for magic_channels::WebhookRequest<'a>
+impl<'a> core::marker::Sync for magic_channels::WebhookRequest<'a>
+impl<'a> core::marker::Unpin for magic_channels::WebhookRequest<'a>
+impl<'a> core::marker::UnsafeUnpin for magic_channels::WebhookRequest<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for magic_channels::WebhookRequest<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for magic_channels::WebhookRequest<'a>
+pub const magic_channels::DEFAULT_MAX_BODY: usize
 pub const magic_channels::DEFAULT_TIMEOUT: core::time::Duration
 pub trait magic_channels::Chat: core::marker::Send + core::marker::Sync
 pub fn magic_channels::Chat::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
@@ -355,6 +592,20 @@ impl magic_channels::Chat for magic_channels::Disabled
 pub fn magic_channels::Disabled::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 impl magic_channels::Chat for magic_channels::mattermost::Mattermost
 pub fn magic_channels::mattermost::Mattermost::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub trait magic_channels::DeliveryWebhook: core::marker::Send + core::marker::Sync
+pub fn magic_channels::DeliveryWebhook::parse_status(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::DeliveryUpdate>, magic_channels::WebhookError>
+impl magic_channels::DeliveryWebhook for magic_channels::Disabled
+pub fn magic_channels::Disabled::parse_status(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::DeliveryUpdate>, magic_channels::WebhookError>
+impl magic_channels::DeliveryWebhook for magic_channels::meta::MetaWebhook
+pub fn magic_channels::meta::MetaWebhook::parse_status(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::DeliveryUpdate>, magic_channels::WebhookError>
+impl magic_channels::DeliveryWebhook for magic_channels::zoho::ZohoWebhook
+pub fn magic_channels::zoho::ZohoWebhook::parse_status(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::DeliveryUpdate>, magic_channels::WebhookError>
+pub trait magic_channels::InboundWebhook: core::marker::Send + core::marker::Sync
+pub fn magic_channels::InboundWebhook::parse_inbound(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::InboundMessage>, magic_channels::WebhookError>
+impl magic_channels::InboundWebhook for magic_channels::Disabled
+pub fn magic_channels::Disabled::parse_inbound(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::InboundMessage>, magic_channels::WebhookError>
+impl magic_channels::InboundWebhook for magic_channels::meta::MetaWebhook
+pub fn magic_channels::meta::MetaWebhook::parse_inbound(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::InboundMessage>, magic_channels::WebhookError>
 pub trait magic_channels::Mailer: core::marker::Send + core::marker::Sync
 pub fn magic_channels::Mailer::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 impl magic_channels::Mailer for magic_channels::Disabled

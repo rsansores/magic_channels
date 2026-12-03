@@ -16,21 +16,30 @@ exclude = [".github/", "scripts/", "deny.toml"]
 
 [dependencies]
 async-trait = "0.1"
+base64 = { version = "0.22", optional = true }
+hmac = { version = "0.12", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+subtle = { version = "2", optional = true }
 thiserror = "2"
 
 [features]
-# Email through Zoho (ZeptoMail or Zoho CPaaS) and WhatsApp through Zoho CPaaS.
-zoho = ["dep:reqwest", "dep:serde_json"]
-# WhatsApp through Meta's WhatsApp Cloud API, and its template catalogue.
-meta = ["dep:reqwest", "dep:serde", "dep:serde_json"]
+# Email through Zoho (ZeptoMail or Zoho CPaaS) and WhatsApp through Zoho
+# CPaaS, and the delivery status its webhook reports.
+zoho = ["dep:reqwest", "dep:serde_json", "dep:hmac", "dep:sha2", "dep:base64"]
+# WhatsApp through Meta's WhatsApp Cloud API, its template catalogue, and its
+# webhook's delivery status and inbound messages.
+meta = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:hmac", "dep:sha2", "dep:subtle"]
 # Chat posts to a Mattermost channel.
 mattermost = ["dep:reqwest", "dep:serde_json"]
 
 [dev-dependencies]
+base64 = "0.22"
+hmac = "0.12"
 serde_json = "1"
+sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 
 [[example]]
@@ -39,6 +48,10 @@ required-features = ["zoho"]
 
 [[example]]
 name = "meta_whatsapp"
+required-features = ["meta"]
+
+[[example]]
+name = "meta_webhook"
 required-features = ["meta"]
 
 [[example]]

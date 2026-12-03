@@ -1,0 +1,34 @@
+{
+  "event_name": ["hardbounce"],
+  "event_message": [
+    {
+      "email_info": {
+        "email_reference": "2d6f.72c1a4b0e8f3d5a1.m1.51c0e7a0-b191-11f1-95b1-aaa8828ce996.19a3f5c2e07@bounce.example.com",
+        "client_reference": "invoice-7",
+        "is_smtp_trigger": false,
+        "subject": "Order A-1042",
+        "bounce_address": "bounce@bounce.example.com",
+        "from": { "address": "orders@example.com", "name": "Example orders" },
+        "to": [{ "email_address": { "address": "nobody@example.net", "name": "Nobody" } }],
+        "processed_time": "2026-12-03T10:15:02.000Z",
+        "object": "email"
+      },
+      "event_data": [
+        {
+          "details": [
+            {
+              "reason": "Mailbox does not exist",
+              "bounced_recipient": "nobody@example.net",
+              "time": "2026-12-03T10:15:04.000Z",
+              "diagnostic_message": "550 5.1.1 <nobody@example.net>: Recipient address rejected: User unknown"
+            }
+          ],
+          "object": "hardbounce"
+        }
+      ],
+      "request_id": "2d6f.72c1a4b0e8f3d5a1.m1.51c0e7a0-b191-11f1-95b1-aaa8828ce996.19a3f5c2e07"
+    }
+  ],
+  "mailagent_key": "2d6f.72c1a4b0e8f3d5a1",
+  "webhook_request_id": "2d6f.72c1a4b0e8f3d5a1.wh.6a0e3c10-b191-11f1-95b1-aaa8828ce996"
+}

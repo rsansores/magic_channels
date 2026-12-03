@@ -1,7 +1,8 @@
 //! Zoho: email through ZeptoMail or Zoho CPaaS, at `POST {url}/v1.1/email`,
 //! and WhatsApp through Zoho CPaaS, at `POST {url}/v1.1/whatsapp`; both
 //! authorised with `Authorization: Zoho-enczapikey <key>`, one key and one
-//! host per channel.
+//! host per channel. How they fared comes back through the agent's webhook,
+//! read by [`ZohoWebhook`].
 //!
 //! ```no_run
 //! use magic_channels::zoho::ZohoMail;
@@ -21,6 +22,10 @@
 //! # }
 //! ```
 
+mod webhook;
+
+pub use webhook::{ZohoWebhook, ZohoWebhookBuilder, DEFAULT_TOLERANCE, SIGNATURE_HEADER};
+
 use crate::http::{base_url, client, exchange, required, start_of, Secret};
 use crate::{Content, Mailer, Message, SendError, Template, WhatsApp, DEFAULT_TIMEOUT};
 use async_trait::async_trait;
@@ -34,6 +39,9 @@ use std::time::Duration;
 pub const DEFAULT_URL: &str = "https://cpaas.zoho.com";
 
 const SCHEME: &str = "Zoho-enczapikey";
+
+/// The longest `client_reference` Zoho keeps.
+const MOST_REFERENCE: usize = 100;
 
 /// Email through Zoho: a [`Mailer`].
 #[derive(Debug, Clone)]
@@ -232,6 +240,9 @@ fn mail_body(from: &str, from_name: Option<&str>, message: &Message) -> Result<V
     if let Some(html) = body.html {
         mail["htmlbody"] = json!(html);
     }
+    if let Some(reference) = message.reference_within(MOST_REFERENCE)? {
+        mail["client_reference"] = json!(reference);
+    }
     Ok(mail)
 }
 
@@ -246,12 +257,16 @@ fn whatsapp_body(from: &str, template: &Template, message: &Message) -> Result<V
     } else {
         "template_alias"
     };
-    Ok(json!({
+    let mut body = json!({
         "from": from,
         "to": message.recipient()?,
         by: template.name,
         "merge_info": merge_info,
-    }))
+    });
+    if let Some(reference) = message.reference_within(MOST_REFERENCE)? {
+        body["client_reference"] = json!(reference);
+    }
+    Ok(body)
 }
 
 /// Whether `name` is a template key: a UUID, hyphenated (8-4-4-4-12 hex).
@@ -346,6 +361,35 @@ mod tests {
                 "htmlbody": "<b>Ana</b>",
             })
         );
+    }
+
+    #[test]
+    fn a_reference_goes_as_the_client_reference_up_to_a_hundred_characters() {
+        let mail = Message::new("ana@example.com", Body::text("Hi").subject("Hi")).reference("r-1");
+        assert_eq!(
+            mail_body("a@example.com", None, &mail).unwrap()["client_reference"],
+            "r-1"
+        );
+        let message = order("order_ready").reference("é".repeat(100));
+        let Content::Template(template) = &message.content else {
+            unreachable!()
+        };
+        assert!(whatsapp_body("+15550142", template, &message).is_ok());
+        let message = order("order_ready").reference("x".repeat(101));
+        assert_eq!(
+            whatsapp_body("+15550142", template, &message).unwrap_err(),
+            SendError::Invalid("a reference is at most 100 characters".into())
+        );
+        let blank = Message::new("ana@example.com", Body::text("Hi").subject("Hi")).reference(" ");
+        assert_eq!(
+            mail_body("a@example.com", None, &blank).unwrap_err(),
+            SendError::Invalid("a reference cannot be blank".into())
+        );
+        let unreferenced = Message::new("ana@example.com", Body::text("Hi").subject("Hi"));
+        assert!(mail_body("a@example.com", None, &unreferenced)
+            .unwrap()
+            .get("client_reference")
+            .is_none());
     }
 
     #[test]

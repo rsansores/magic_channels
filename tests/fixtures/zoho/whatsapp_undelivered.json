@@ -1,0 +1,33 @@
+{
+  "event_name": ["whatsapp_undelivered"],
+  "event_message": [
+    {
+      "whatsapp_info": {
+        "message_reference": "2d6f.72c1a4b0e8f3d5a1.m1.9b2e4c60-b191-11f1-95b1-aaa8828ce996.19a3f5c2d41",
+        "client_reference": "order-42",
+        "waba_number": "+15550142",
+        "to": "+15550100",
+        "message_type": "template",
+        "template_name": "order_ready",
+        "processed_time": "2026-12-03T10:15:02.000Z",
+        "object": "whatsapp"
+      },
+      "event_data": [
+        {
+          "details": [
+            {
+              "status": "undelivered",
+              "time": "2026-12-03T10:15:05.000Z",
+              "reason": "Message failed to send because more than 24 hours have passed since the customer last replied to this number.",
+              "error_code": "131047"
+            }
+          ],
+          "object": "whatsapp_undelivered"
+        }
+      ],
+      "request_id": "2d6f.72c1a4b0e8f3d5a1.m1.9b2e4c60-b191-11f1-95b1-aaa8828ce996.19a3f5c2d41"
+    }
+  ],
+  "mailagent_key": "2d6f.72c1a4b0e8f3d5a1",
+  "webhook_request_id": "2d6f.72c1a4b0e8f3d5a1.wh.0f61a9e2-b191-11f1-95b1-aaa8828ce996"
+}

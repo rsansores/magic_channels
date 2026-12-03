@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.2.0 — unreleased
+
+What a provider says back: how a message fared, and the messages people
+send in. Every change is an addition; nothing a 0.1 caller names changed,
+and no failure is classified differently.
+
+- **Webhooks.** A caller's HTTP server hands a provider's request — its raw
+  body and its headers — to the provider's webhook as a `WebhookRequest`.
+  `DeliveryWebhook::parse_status` reads it into `DeliveryUpdate`s — the
+  provider's message id, a `DeliveryStatus` (`Sent`, `Delivered`, `Read`,
+  `Failed`), the caller's `reference`, the account it went from, the
+  recipient, when, and why it failed. `InboundWebhook::parse_inbound` reads
+  it into `InboundMessage`s — sender, name, the account and number it
+  reached, the group it was sent in, text, the id of the button or list
+  entry chosen, `Attachment`s (`AttachmentKind`) and the message it
+  answers. `DeliveryUpdate::new`, `InboundMessage::new` and
+  `Attachment::new` build them, for a provider or a test outside the crate.
+  A webhook refuses a body over `DEFAULT_MAX_BODY` (4 MiB) unless told,
+  then checks the signature, in constant time, before it parses a byte; an
+  event it does not model, or one in a shape it does not read, is left
+  out without losing the rest. A refusal is a `WebhookError`:
+  `Unauthenticated`, `TooLarge`, `Malformed` or `NotConfigured`. `Disabled`
+  implements both traits, refusing as `NotConfigured`.
+- **`Message::reference`**, a new field and its setter: the caller's own
+  reference for a message, sent along and given back in each
+  `DeliveryUpdate` about it. Zoho sends it as `client_reference` (at most
+  100 characters), Meta as `biz_opaque_callback_data` (at most 512); a
+  longer one, or a blank one, is `SendError::Invalid`. Mattermost does not
+  send it.
+- `meta`: `MetaWebhook` (and `MetaWebhookBuilder`, `SIGNATURE_HEADER`)
+  checks `X-Hub-Signature-256` against the app secret and reads statuses —
+  `played`, a voice message heard, is `Read` — and text, captioned media,
+  documents, audio, stickers and a chosen button or list entry; the
+  account is the business phone number's id.
+  `MetaWebhook::verify_subscription` answers Meta's `hub.challenge` check.
+- `zoho`: `ZohoWebhook` (and `ZohoWebhookBuilder`, `SIGNATURE_HEADER`,
+  `DEFAULT_TOLERANCE`) checks `producer-signature` against the agent's
+  authentication key, refusing a stated signing time more than five
+  minutes from the clock unless told — Zoho does not sign that time, so
+  this is no protection against a replay — and reads WhatsApp delivered,
+  read and undelivered, and email delivered, opened or clicked (read) and
+  bounced, soft or hard (failed); the account is the agent. Zoho has no
+  webhook for messages sent in, so it is no `InboundWebhook`.
+- `mattermost`: no webhook; `Mattermost` implements neither trait.
+- `examples/meta_webhook.rs`, and a fifth rule for a provider in the
+  README: check a webhook request before reading it.
+- New dependencies, behind the features that use them: `hmac` and `sha2`
+  (`zoho`, `meta`), `base64` (`zoho`), `subtle` (`meta`).
+
 ## 0.1.0 — 2026-12-03
 
 The first release.
