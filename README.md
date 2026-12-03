@@ -22,11 +22,15 @@ provider is configuration, not code.
   and no file, so one process can hold a provider per account, each with its
   own settings.
 - **Secrets stay secret.** A provider's `Debug` never prints its key.
+- **What comes back is checked first.** A provider's webhook — how a
+  message fared, what a customer wrote back — is read only once its
+  signature is the provider's, compared in constant time, and only up to a
+  bounded size.
 
 | Feature      | Provider                                   | Channels                                  |
 | ------------ | ------------------------------------------ | ----------------------------------------- |
-| `zoho`       | `zoho::ZohoMail`, `zoho::ZohoWhatsApp`     | email (ZeptoMail or Zoho CPaaS), WhatsApp templates (Zoho CPaaS) |
-| `meta`       | `meta::MetaWhatsApp`                       | WhatsApp (Cloud API), and its `TemplateCatalog` |
+| `zoho`       | `zoho::ZohoMail`, `zoho::ZohoWhatsApp`, `zoho::ZohoWebhook` | email (ZeptoMail or Zoho CPaaS), WhatsApp templates (Zoho CPaaS); delivery status |
+| `meta`       | `meta::MetaWhatsApp`, `meta::MetaWebhook`  | WhatsApp (Cloud API), and its `TemplateCatalog`; delivery status and inbound messages |
 | `mattermost` | `mattermost::Mattermost`                   | chat                                      |
 
 No feature is on by default. With none, the crate is the traits, the
@@ -35,7 +39,7 @@ provider of your own.
 
 ```toml
 [dependencies]
-magic_channels = { version = "0.1", features = ["zoho", "meta"] }
+magic_channels = { version = "0.2", features = ["zoho", "meta"] }
 ```
 
 ## Sending
@@ -123,6 +127,66 @@ with, the variables read from its body.
 | `Failed`        | the provider failed or is busy (a 5xx, a 429)              | **yes**        |
 | `Timeout`       | no answer in time — it may have been sent                  | no             |
 | `Unreachable`   | the provider could not be reached, or its answer read      | no             |
+
+## Receiving
+
+A provider tells how the messages sent fared, and brings the ones people
+send in, through its webhook: a request to a URL the caller serves. The
+crate serves nothing; the caller's HTTP server hands the request's raw body
+and its signature header to the provider's webhook, which checks the
+signature before it reads the body.
+
+- `DeliveryWebhook::parse_status` gives a `DeliveryUpdate` per message: its
+  `DeliveryStatus` (`Sent`, `Delivered`, `Read`, `Failed`, with the
+  provider's reason), its recipient, and the `reference` the message was
+  sent with — set with `Message::reference`, it is how an update is matched
+  to what was sent.
+- `InboundWebhook::parse_inbound` gives an `InboundMessage` per message
+  sent in: who from, its text, its `Attachment`s (the provider keeps the
+  files; an attachment is its id), and the message it answers.
+
+| Provider            | Signature header                      | `DeliveryWebhook` | `InboundWebhook` |
+| ------------------- | ------------------------------------- | ----------------- | ---------------- |
+| `meta::MetaWebhook` | `X-Hub-Signature-256`, the app secret | yes               | yes              |
+| `zoho::ZohoWebhook` | `producer-signature`, the agent's authentication key, within a tolerance of the clock | yes | no: Zoho has no webhook for messages sent in |
+| Mattermost          | —                                     | no                | no               |
+
+A provider that has no such webhook does not implement the trait, so asking
+it is a compile error, not a failure at run time. `Disabled` implements both
+and refuses with `WebhookError::NotConfigured`.
+
+```rust
+use magic_channels::meta::MetaWebhook;
+use magic_channels::{DeliveryStatus, DeliveryWebhook, InboundWebhook, Webhook, WebhookError};
+
+/// What a receiver does with a request Meta posted: `header` reads one of
+/// its headers, `body` is its raw body. Any error answers 4xx, and nothing
+/// in the request was acted on.
+fn receive(
+    webhook: &MetaWebhook,
+    header: impl Fn(&str) -> Option<String>,
+    body: &[u8],
+) -> Result<(), WebhookError> {
+    let signature = header(webhook.signature_header());
+    for update in webhook.parse_status(signature.as_deref(), body)? {
+        if update.status == DeliveryStatus::Failed {
+            println!("{:?} failed: {:?}", update.reference, update.reason);
+        }
+    }
+    for message in webhook.parse_inbound(signature.as_deref(), body)? {
+        println!("{} wrote {:?}", message.from, message.text);
+    }
+    Ok(())
+}
+```
+
+Meta checks the URL before it posts to it: a `GET` with `hub.mode`,
+`hub.verify_token` and `hub.challenge`, which
+`MetaWebhook::verify_subscription` answers with the challenge when the
+token is the one the webhook was built with.
+
+A provider retries a request not answered with a 2xx, so the same update or
+message can arrive twice: its id is what tells.
 
 ## Adding a provider
 
@@ -229,10 +293,6 @@ A provider the crate carries is a cargo feature and a module, as Zoho is:
    lints and tests with it alone, with none, and with all.
 7. **An example** in `examples/`, with `required-features`, and a line in
    the table above.
-
-## Not yet
-
-Inbound messages and delivery status (a provider's webhooks) are not here.
 
 ## License
 

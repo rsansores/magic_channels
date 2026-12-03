@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.2.0 — unreleased
+
+What a provider says back: how a message fared, and the messages people
+send in. Every change is an addition; nothing a 0.1 caller names changed,
+and no failure is classified differently.
+
+- **Webhooks.** `DeliveryWebhook::parse_status` reads a provider's webhook
+  body into `DeliveryUpdate`s — the provider's message id, the caller's
+  `reference`, the recipient, a `DeliveryStatus` (`Sent`, `Delivered`,
+  `Read`, `Failed`), when, and why it failed. `InboundWebhook::parse_inbound`
+  reads it into `InboundMessage`s — sender, name, the number it reached,
+  text, `Attachment`s (`AttachmentKind`) and the message it answers. Both
+  extend `Webhook`, which names the header carrying the signature. Each
+  checks the signature, in constant time, before it parses a byte, and
+  refuses a body over `DEFAULT_MAX_BODY` (4 MiB) unless told; a refusal is
+  a `WebhookError`: `Unauthenticated`, `TooLarge`, `Malformed` or
+  `NotConfigured`. `Disabled` implements both, refusing as
+  `NotConfigured`.
+- **`Message::reference`**, a new field and its setter: the caller's own
+  reference for a message, sent along and given back in each
+  `DeliveryUpdate` about it. Zoho sends it as `client_reference` (at most
+  100 characters), Meta as `biz_opaque_callback_data` (at most 512); a
+  longer one is `SendError::Invalid`. Mattermost does not send it.
+- `meta`: `MetaWebhook` (and `MetaWebhookBuilder`, `SIGNATURE_HEADER`)
+  checks `X-Hub-Signature-256` against the app secret and reads statuses —
+  `played`, a voice message heard, is `Read` — and text, captioned media,
+  documents, audio, stickers and the label of a chosen button or list entry.
+  `MetaWebhook::verify_subscription` answers Meta's `hub.challenge` check.
+- `zoho`: `ZohoWebhook` (and `ZohoWebhookBuilder`, `SIGNATURE_HEADER`,
+  `DEFAULT_TOLERANCE`) checks `producer-signature` against the agent's
+  authentication key, refusing a signing time more than five minutes from
+  the clock unless told, and reads WhatsApp delivered, read and
+  undelivered, and email delivered, opened or clicked (read) and bounced
+  (failed). Zoho has no webhook for messages sent in, so it is no
+  `InboundWebhook`.
+- `mattermost`: no webhook; `Mattermost` implements neither trait.
+- New dependencies, behind the features that use them: `hmac` and `sha2`
+  (`zoho`, `meta`), `base64` (`zoho`), `subtle` (`meta`).
+
 ## 0.1.0 — 2026-12-03
 
 The first release.

@@ -29,6 +29,10 @@ pub struct Message {
     pub content: Content,
     /// The value of each variable the content uses.
     pub variables: Variables,
+    /// The caller's own reference for the message, handed to the provider
+    /// with it and given back in each [`DeliveryUpdate`](crate::DeliveryUpdate)
+    /// about it, where the provider carries one.
+    pub reference: Option<String>,
 }
 
 /// What a message says: a template the provider holds, or a body written here.
@@ -156,7 +160,16 @@ impl Message {
             to: to.into(),
             content: content.into(),
             variables: Variables::new(),
+            reference: None,
         }
+    }
+
+    /// The message, with the caller's `reference` for it: Zoho takes up to
+    /// 100 characters, Meta up to 512, and a longer one is
+    /// [`SendError::Invalid`] at the send.
+    pub fn reference(mut self, reference: impl Into<String>) -> Self {
+        self.reference = Some(reference.into());
+        self
     }
 
     /// The message, with the variable `name` set to `value`.
@@ -180,6 +193,18 @@ impl Message {
         match self.to.trim() {
             "" => Err(SendError::Invalid("a message needs a recipient".into())),
             to => Ok(to),
+        }
+    }
+
+    /// The caller's reference, or [`SendError::Invalid`] when it is longer
+    /// than the `most` characters the provider keeps.
+    #[cfg(any(feature = "zoho", feature = "meta"))]
+    pub(crate) fn reference_within(&self, most: usize) -> Result<Option<&str>, SendError> {
+        match self.reference.as_deref() {
+            Some(r) if r.chars().count() > most => Err(SendError::Invalid(format!(
+                "a reference is at most {most} characters"
+            ))),
+            reference => Ok(reference),
         }
     }
 

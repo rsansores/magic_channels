@@ -1,6 +1,7 @@
 //! Meta's WhatsApp Cloud API: `POST /{phone-number-id}/messages`, and the
 //! business account's templates at `/{business-account-id}/message_templates`;
-//! bearer-authorised.
+//! bearer-authorised. The app's webhook, read by [`MetaWebhook`], tells how
+//! messages fared and brings the ones people send in.
 //!
 //! ```no_run
 //! use magic_channels::meta::MetaWhatsApp;
@@ -17,6 +18,10 @@
 //! # Ok(())
 //! # }
 //! ```
+
+mod webhook;
+
+pub use webhook::{MetaWebhook, MetaWebhookBuilder, SIGNATURE_HEADER};
 
 use crate::http::{base_url, client, exchange, required, start_of, transport, Secret};
 use crate::{
@@ -38,6 +43,9 @@ pub const DEFAULT_GRAPH_URL: &str = "https://graph.facebook.com/v24.0";
 /// templates each: far more than an account holds, so the bound only keeps a
 /// cursor that loops from holding the caller.
 const MOST_PAGES: usize = 100;
+
+/// The longest `biz_opaque_callback_data` Meta keeps.
+const MOST_REFERENCE: usize = 512;
 
 /// WhatsApp through Meta's Cloud API: a [`WhatsApp`], and the
 /// [`TemplateCatalog`] of its business account when it is given one.
@@ -216,20 +224,24 @@ impl TemplateCatalog for MetaWhatsApp {
 /// The request that sends `message`.
 fn send_body(message: &Message) -> Result<Value, SendError> {
     let to = message.recipient()?.trim_start_matches('+');
-    match &message.content {
-        Content::Template(template) => Ok(json!({
+    let mut body = match &message.content {
+        Content::Template(template) => json!({
             "messaging_product": "whatsapp",
             "to": to,
             "type": "template",
             "template": template_part(template, message)?,
-        })),
-        Content::Body(body) => Ok(json!({
+        }),
+        Content::Body(body) => json!({
             "messaging_product": "whatsapp",
             "to": to,
             "type": "text",
             "text": { "body": body.render(&message.variables)?.text },
-        })),
+        }),
+    };
+    if let Some(reference) = message.reference_within(MOST_REFERENCE)? {
+        body["biz_opaque_callback_data"] = json!(reference);
     }
+    Ok(body)
 }
 
 fn template_part(template: &Template, message: &Message) -> Result<Value, SendError> {
@@ -433,6 +445,22 @@ mod tests {
             send_body(&unfilled).unwrap_err(),
             SendError::Invalid("no value for `code`".into())
         );
+    }
+
+    #[test]
+    fn a_reference_goes_as_the_callback_data_up_to_512_characters() {
+        let message = Message::new("+15550100", Body::text("Hi")).reference("order-42");
+        assert_eq!(
+            send_body(&message).unwrap()["biz_opaque_callback_data"],
+            "order-42"
+        );
+        let long = Message::new("+15550100", Body::text("Hi")).reference("x".repeat(513));
+        assert!(matches!(send_body(&long), Err(SendError::Invalid(_))));
+        let none = Message::new("+15550100", Body::text("Hi"));
+        assert!(send_body(&none)
+            .unwrap()
+            .get("biz_opaque_callback_data")
+            .is_none());
     }
 
     #[test]

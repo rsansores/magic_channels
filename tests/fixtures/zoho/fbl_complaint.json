@@ -1,0 +1,35 @@
+{
+  "event_name": ["feedback_loop"],
+  "event_message": [
+    {
+      "email_info": {
+        "email_reference": "2d6f.72c1a4b0e8f3d5a1.m1.9a7c2e50-b191-11f1-95b1-aaa8828ce996.19a3f5c4b33@bounce.example.com",
+        "client_reference": "invoice-9",
+        "is_smtp_trigger": false,
+        "subject": "Order A-1044",
+        "bounce_address": "bounce@bounce.example.com",
+        "from": { "address": "orders@example.com", "name": "Example orders" },
+        "to": [{ "email_address": { "address": "ana@example.com", "name": "Ana" } }],
+        "processed_time": "2026-12-03T11:00:00.000Z",
+        "object": "fbl_complaint"
+      },
+      "event_data": [
+        {
+          "details": [
+            {
+              "fblFrom": "ana@example.com",
+              "returnPath": "bounce@bounce.example.com",
+              "ip": "192.0.2.20",
+              "from": "orders@example.com",
+              "to": "ana@example.com"
+            }
+          ],
+          "object": "fbl_complaint"
+        }
+      ],
+      "request_id": "2d6f.72c1a4b0e8f3d5a1.m1.9a7c2e50-b191-11f1-95b1-aaa8828ce996.19a3f5c4b33"
+    }
+  ],
+  "mailagent_key": "2d6f.72c1a4b0e8f3d5a1",
+  "webhook_request_id": "2d6f.72c1a4b0e8f3d5a1.wh.a3f4d870-b191-11f1-95b1-aaa8828ce996"
+}
