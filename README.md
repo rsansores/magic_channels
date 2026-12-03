@@ -1,0 +1,245 @@
+# magic_channels
+
+Send email, WhatsApp and chat messages through interchangeable providers.
+
+A channel is a trait — `Mailer`, `WhatsApp`, `Chat` — and a provider is a
+type that implements it, behind a cargo feature. Code that sends holds an
+`Arc<dyn Mailer>` and never learns which provider carries it, so changing
+provider is configuration, not code.
+
+- **One message shape for every channel.** A `Message` is a recipient, its
+  content — a `Template` the provider holds, or a `Body` written here with
+  `{{variable}}` placeholders — and a map of variable values. A variable
+  without a value is refused before anything is sent, never sent as text.
+- **Every failure says whether to try again.** `SendError::is_transient` is
+  true only when the provider answered that it failed or is busy (a 5xx, a
+  429): the message did not go. A timeout never is — the provider may have
+  sent it, and would send it twice.
+- **Every send is bounded.** Each provider gives up after its timeout (10 s
+  unless told), so a slow provider never holds the caller.
+- **The caller owns configuration.** Keys, senders, hosts and timeouts are
+  handed to each provider's builder. The crate reads no environment variable
+  and no file, so one process can hold a provider per account, each with its
+  own settings.
+- **Secrets stay secret.** A provider's `Debug` never prints its key.
+
+| Feature      | Provider                                   | Channels                                  |
+| ------------ | ------------------------------------------ | ----------------------------------------- |
+| `zoho`       | `zoho::ZohoMail`, `zoho::ZohoWhatsApp`     | email (ZeptoMail or Zoho CPaaS), WhatsApp templates (Zoho CPaaS) |
+| `meta`       | `meta::MetaWhatsApp`                       | WhatsApp (Cloud API), and its `TemplateCatalog` |
+| `mattermost` | `mattermost::Mattermost`                   | chat                                      |
+
+No feature is on by default. With none, the crate is the traits, the
+message, the templates' rendering and `Disabled` — enough to write a
+provider of your own.
+
+```toml
+[dependencies]
+magic_channels = { version = "0.1", features = ["zoho", "meta"] }
+```
+
+## Sending
+
+```rust
+use magic_channels::meta::MetaWhatsApp;
+use magic_channels::zoho::ZohoMail;
+use magic_channels::{Body, Mailer, Message, SendError, Template, WhatsApp};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Sends both; a WhatsApp message the provider failed to take is kept in
+/// `retry_later`.
+async fn notify(
+    mail_key: String,
+    whatsapp_token: String,
+    retry_later: &mut Vec<Message>,
+) -> Result<(), SendError> {
+    let mailer: Arc<dyn Mailer> = Arc::new(
+        ZohoMail::builder(mail_key, "orders@example.com")
+            .from_name("Example orders")
+            .timeout(Duration::from_secs(5))
+            .build()?,
+    );
+    let whatsapp: Arc<dyn WhatsApp> =
+        Arc::new(MetaWhatsApp::builder(whatsapp_token, "<phone number id>").build()?);
+
+    let mail = Message::new(
+        "ana@example.com",
+        Body::text("Your order {{order}} is ready.")
+            .subject("Order {{order}}")
+            .html("<p>Your order <b>{{order}}</b> is ready.</p>"),
+    )
+    .with("order", "A-1042");
+    mailer.send(&mail).await?;
+
+    let text = Message::new(
+        "+15550100",
+        Template::new("order_ready").language("en_US").uses(["order"]),
+    )
+    .with("order", "A-1042");
+    match whatsapp.send(&text).await {
+        Ok(()) => Ok(()),
+        // The provider failed or is busy: the message did not go.
+        Err(e) if e.is_transient() => {
+            retry_later.push(text);
+            Ok(())
+        }
+        // Refused, misconfigured, invalid — or a timeout, which may have
+        // gone: asking again would not help, or would send it twice.
+        Err(e) => Err(e),
+    }
+}
+```
+
+A `Body` is rendered here: every `{{name}}` in its subject, text and HTML is
+replaced by the message's value of `name` (escaped, in the HTML). A
+`Template` is the provider's: the message gives it the values of the
+variables it `uses`, and only those. `render`, `variables_of` and
+`Message::missing` are public for a caller that wants to check a template
+before saving it.
+
+A value is inserted as it is and never read for placeholders, so text that
+must keep a literal `{{` — relayed from somewhere else — goes in as a value:
+`Body::text("{{text}}")`, with `text` set to it.
+
+`Disabled` implements every channel and refuses every send as
+`NotConfigured`: what a channel is when it is switched off, so a message is
+refused and kept rather than lost.
+
+### Template catalogue
+
+Where the provider has an API for its templates — Meta's does — the
+`TemplateCatalog` lists them and submits new ones for approval.
+`RemoteTemplate::template` turns one into the `Template` a message sends
+with, the variables read from its body.
+
+### Errors
+
+| `SendError`     | Meaning                                                    | `is_transient` |
+| --------------- | ---------------------------------------------------------- | -------------- |
+| `NotConfigured` | a key, a sender or a host is missing, or a key or a host cannot be used; or the channel is off | no |
+| `Invalid`       | the message cannot go as it is (a missing variable, a mail without a subject, content the channel does not carry) | no |
+| `Refused`       | the provider answered no (a 4xx other than 429), or with something not acted on (a redirect) | no |
+| `Failed`        | the provider failed or is busy (a 5xx, a 429)              | **yes**        |
+| `Timeout`       | no answer in time — it may have been sent                  | no             |
+| `Unreachable`   | the provider could not be reached, or its answer read      | no             |
+
+## Adding a provider
+
+A provider is a type that implements one or more of the channel traits.
+Zoho is the worked example: [`src/zoho.rs`](src/zoho.rs) is the whole of it.
+
+### In your own crate
+
+Nothing in the crate needs to change: implement the trait, with
+[`async-trait`](https://docs.rs/async-trait) (re-exported as
+`magic_channels::async_trait`), and hold it as `Arc<dyn Mailer>` like any
+other.
+
+```rust
+use magic_channels::{async_trait, Content, Mailer, Message, SendError, DEFAULT_TIMEOUT};
+
+/// Email through a provider the crate does not carry.
+struct MyMail {
+    http: reqwest::Client,
+    key: String,
+}
+
+impl MyMail {
+    fn new(key: String) -> reqwest::Result<Self> {
+        let http = reqwest::Client::builder().timeout(DEFAULT_TIMEOUT).build()?;
+        Ok(Self { http, key })
+    }
+}
+
+#[async_trait]
+impl Mailer for MyMail {
+    async fn send(&self, message: &Message) -> Result<(), SendError> {
+        let Content::Body(body) = &message.content else {
+            return Err(SendError::Invalid("this provider sends bodies only".into()));
+        };
+        let body = body.render(&message.variables)?;
+        let response = self
+            .http
+            .post("https://mail.example.com/send")
+            .bearer_auth(&self.key)
+            .json(&serde_json::json!({ "to": message.to, "text": body.text }))
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    SendError::Timeout
+                } else {
+                    SendError::Unreachable(e.without_url().to_string())
+                }
+            })?;
+        let status = response.status();
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(SendError::from_status(status.as_u16(), status.to_string()))
+        }
+    }
+}
+```
+
+The rules every provider keeps, so a caller can swap one for another:
+
+1. **Classify every failure the same way.** `SendError::from_status` turns
+   an answer that is not a 2xx into `Failed` (a 5xx, a 429: the message did
+   not go) or `Refused`. A timeout is `Timeout`, never `Failed`: the message
+   may be out.
+2. **Bound every request** with a timeout the caller can set
+   (`DEFAULT_TIMEOUT` unless told).
+3. **Refuse what it cannot carry before sending:** `Invalid` for content the
+   channel does not take (a template to a provider with none, a mail without
+   a subject), and for a variable the message has no value for.
+4. **Take configuration from the caller,** never from the environment; and
+   never print a secret, `Debug` included.
+
+[`examples/custom_provider.rs`](examples/custom_provider.rs) is a mailer that
+prints instead of sending, chosen at start-up beside `Disabled`.
+
+### In this crate
+
+A provider the crate carries is a cargo feature and a module, as Zoho is:
+
+1. **A feature** in `Cargo.toml`, enabling only the optional dependencies it
+   needs: `zoho = ["dep:reqwest", "dep:serde_json"]`.
+2. **A module** gated by it in `src/lib.rs`: `#[cfg(feature = "zoho")] pub mod zoho;`,
+   and the feature added to the `any(…)` that compiles `src/http.rs`.
+3. **A builder per type** (`ZohoMail::builder(api_key, from)`), taking the
+   secrets and the sender as arguments and the host and timeout as options
+   with defaults (`zoho::DEFAULT_URL`, `DEFAULT_TIMEOUT`). The builder holds
+   the key in `http::Secret`, which never prints; `build` turns it into the
+   `Authorization` header once (`Secret::authorization`, marked sensitive)
+   and checks the URL, refusing a blank or malformed setting as
+   `NotConfigured`, naming it — so a bad setting fails at start-up, not on
+   every send.
+4. **The trait,** sending through `http::exchange`, which turns a timeout,
+   a broken connection and every status into the right `SendError`; a
+   provider whose refusals carry a message in their own shape passes a
+   reader for it (`meta.rs` does).
+5. **Tests:** the body it builds for each kind of message, in the module
+   (`zoho::tests`), and its request against a local server in
+   [`tests/providers.rs`](tests/providers.rs) — path, credentials, and what a
+   429 and a 4xx are.
+6. **CI:** the feature joins the matrix in
+   [`.github/workflows/ci.yml`](.github/workflows/ci.yml); the crate builds,
+   lints and tests with it alone, with none, and with all.
+7. **An example** in `examples/`, with `required-features`, and a line in
+   the table above.
+
+## Not yet
+
+Inbound messages and delivery status (a provider's webhooks) are not here.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in this crate by you, as defined in the Apache-2.0
+license, shall be dual licensed as above, without any additional terms or
+conditions.

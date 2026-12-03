@@ -1,0 +1,22 @@
+# The actions are pinned to commits, and the lockfile to versions; this moves
+# both to the releases.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # A caller implements the channel traits with async-trait: a new major
+    # release of it is a breaking release of the crate, made on purpose, not
+    # a bump.
+    ignore:
+      - dependency-name: async-trait
+        versions: [">= 0.2"]

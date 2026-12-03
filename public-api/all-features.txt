@@ -1,0 +1,383 @@
+pub mod magic_channels
+pub use magic_channels::async_trait
+pub mod magic_channels::mattermost
+pub struct magic_channels::mattermost::Mattermost
+impl magic_channels::mattermost::Mattermost
+pub fn magic_channels::mattermost::Mattermost::builder(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> magic_channels::mattermost::MattermostBuilder
+impl core::clone::Clone for magic_channels::mattermost::Mattermost
+pub fn magic_channels::mattermost::Mattermost::clone(&self) -> Self
+impl core::fmt::Debug for magic_channels::mattermost::Mattermost
+pub fn magic_channels::mattermost::Mattermost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::Chat for magic_channels::mattermost::Mattermost
+pub fn magic_channels::mattermost::Mattermost::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl !core::marker::Freeze for magic_channels::mattermost::Mattermost
+impl core::marker::Send for magic_channels::mattermost::Mattermost
+impl core::marker::Sync for magic_channels::mattermost::Mattermost
+impl core::marker::Unpin for magic_channels::mattermost::Mattermost
+impl core::marker::UnsafeUnpin for magic_channels::mattermost::Mattermost
+impl !core::panic::unwind_safe::RefUnwindSafe for magic_channels::mattermost::Mattermost
+impl !core::panic::unwind_safe::UnwindSafe for magic_channels::mattermost::Mattermost
+pub struct magic_channels::mattermost::MattermostBuilder
+impl magic_channels::mattermost::MattermostBuilder
+pub fn magic_channels::mattermost::MattermostBuilder::build(self) -> core::result::Result<magic_channels::mattermost::Mattermost, magic_channels::SendError>
+pub fn magic_channels::mattermost::MattermostBuilder::timeout(self, core::time::Duration) -> Self
+impl core::fmt::Debug for magic_channels::mattermost::MattermostBuilder
+pub fn magic_channels::mattermost::MattermostBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for magic_channels::mattermost::MattermostBuilder
+impl core::marker::Send for magic_channels::mattermost::MattermostBuilder
+impl core::marker::Sync for magic_channels::mattermost::MattermostBuilder
+impl core::marker::Unpin for magic_channels::mattermost::MattermostBuilder
+impl core::marker::UnsafeUnpin for magic_channels::mattermost::MattermostBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::mattermost::MattermostBuilder
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::mattermost::MattermostBuilder
+pub mod magic_channels::meta
+pub struct magic_channels::meta::MetaWhatsApp
+impl magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::builder(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> magic_channels::meta::MetaWhatsAppBuilder
+impl core::clone::Clone for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::clone(&self) -> Self
+impl core::fmt::Debug for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::TemplateCatalog for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn magic_channels::meta::MetaWhatsApp::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::WhatsApp for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl !core::marker::Freeze for magic_channels::meta::MetaWhatsApp
+impl core::marker::Send for magic_channels::meta::MetaWhatsApp
+impl core::marker::Sync for magic_channels::meta::MetaWhatsApp
+impl core::marker::Unpin for magic_channels::meta::MetaWhatsApp
+impl core::marker::UnsafeUnpin for magic_channels::meta::MetaWhatsApp
+impl !core::panic::unwind_safe::RefUnwindSafe for magic_channels::meta::MetaWhatsApp
+impl !core::panic::unwind_safe::UnwindSafe for magic_channels::meta::MetaWhatsApp
+pub struct magic_channels::meta::MetaWhatsAppBuilder
+impl magic_channels::meta::MetaWhatsAppBuilder
+pub fn magic_channels::meta::MetaWhatsAppBuilder::build(self) -> core::result::Result<magic_channels::meta::MetaWhatsApp, magic_channels::SendError>
+pub fn magic_channels::meta::MetaWhatsAppBuilder::business_account(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::meta::MetaWhatsAppBuilder::graph_url(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::meta::MetaWhatsAppBuilder::timeout(self, core::time::Duration) -> Self
+impl core::fmt::Debug for magic_channels::meta::MetaWhatsAppBuilder
+pub fn magic_channels::meta::MetaWhatsAppBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for magic_channels::meta::MetaWhatsAppBuilder
+impl core::marker::Send for magic_channels::meta::MetaWhatsAppBuilder
+impl core::marker::Sync for magic_channels::meta::MetaWhatsAppBuilder
+impl core::marker::Unpin for magic_channels::meta::MetaWhatsAppBuilder
+impl core::marker::UnsafeUnpin for magic_channels::meta::MetaWhatsAppBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::meta::MetaWhatsAppBuilder
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::meta::MetaWhatsAppBuilder
+pub const magic_channels::meta::DEFAULT_GRAPH_URL: &str
+pub mod magic_channels::zoho
+pub struct magic_channels::zoho::ZohoMail
+impl magic_channels::zoho::ZohoMail
+pub fn magic_channels::zoho::ZohoMail::builder(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> magic_channels::zoho::ZohoMailBuilder
+impl core::clone::Clone for magic_channels::zoho::ZohoMail
+pub fn magic_channels::zoho::ZohoMail::clone(&self) -> Self
+impl core::fmt::Debug for magic_channels::zoho::ZohoMail
+pub fn magic_channels::zoho::ZohoMail::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::Mailer for magic_channels::zoho::ZohoMail
+pub fn magic_channels::zoho::ZohoMail::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl !core::marker::Freeze for magic_channels::zoho::ZohoMail
+impl core::marker::Send for magic_channels::zoho::ZohoMail
+impl core::marker::Sync for magic_channels::zoho::ZohoMail
+impl core::marker::Unpin for magic_channels::zoho::ZohoMail
+impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoMail
+impl !core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoMail
+impl !core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoMail
+pub struct magic_channels::zoho::ZohoMailBuilder
+impl magic_channels::zoho::ZohoMailBuilder
+pub fn magic_channels::zoho::ZohoMailBuilder::build(self) -> core::result::Result<magic_channels::zoho::ZohoMail, magic_channels::SendError>
+pub fn magic_channels::zoho::ZohoMailBuilder::from_name(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::zoho::ZohoMailBuilder::timeout(self, core::time::Duration) -> Self
+pub fn magic_channels::zoho::ZohoMailBuilder::url(self, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::fmt::Debug for magic_channels::zoho::ZohoMailBuilder
+pub fn magic_channels::zoho::ZohoMailBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for magic_channels::zoho::ZohoMailBuilder
+impl core::marker::Send for magic_channels::zoho::ZohoMailBuilder
+impl core::marker::Sync for magic_channels::zoho::ZohoMailBuilder
+impl core::marker::Unpin for magic_channels::zoho::ZohoMailBuilder
+impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoMailBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoMailBuilder
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoMailBuilder
+pub struct magic_channels::zoho::ZohoWhatsApp
+impl magic_channels::zoho::ZohoWhatsApp
+pub fn magic_channels::zoho::ZohoWhatsApp::builder(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> magic_channels::zoho::ZohoWhatsAppBuilder
+impl core::clone::Clone for magic_channels::zoho::ZohoWhatsApp
+pub fn magic_channels::zoho::ZohoWhatsApp::clone(&self) -> Self
+impl core::fmt::Debug for magic_channels::zoho::ZohoWhatsApp
+pub fn magic_channels::zoho::ZohoWhatsApp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::WhatsApp for magic_channels::zoho::ZohoWhatsApp
+pub fn magic_channels::zoho::ZohoWhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl !core::marker::Freeze for magic_channels::zoho::ZohoWhatsApp
+impl core::marker::Send for magic_channels::zoho::ZohoWhatsApp
+impl core::marker::Sync for magic_channels::zoho::ZohoWhatsApp
+impl core::marker::Unpin for magic_channels::zoho::ZohoWhatsApp
+impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoWhatsApp
+impl !core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoWhatsApp
+impl !core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoWhatsApp
+pub struct magic_channels::zoho::ZohoWhatsAppBuilder
+impl magic_channels::zoho::ZohoWhatsAppBuilder
+pub fn magic_channels::zoho::ZohoWhatsAppBuilder::build(self) -> core::result::Result<magic_channels::zoho::ZohoWhatsApp, magic_channels::SendError>
+pub fn magic_channels::zoho::ZohoWhatsAppBuilder::timeout(self, core::time::Duration) -> Self
+pub fn magic_channels::zoho::ZohoWhatsAppBuilder::url(self, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::fmt::Debug for magic_channels::zoho::ZohoWhatsAppBuilder
+pub fn magic_channels::zoho::ZohoWhatsAppBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for magic_channels::zoho::ZohoWhatsAppBuilder
+impl core::marker::Send for magic_channels::zoho::ZohoWhatsAppBuilder
+impl core::marker::Sync for magic_channels::zoho::ZohoWhatsAppBuilder
+impl core::marker::Unpin for magic_channels::zoho::ZohoWhatsAppBuilder
+impl core::marker::UnsafeUnpin for magic_channels::zoho::ZohoWhatsAppBuilder
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::zoho::ZohoWhatsAppBuilder
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::zoho::ZohoWhatsAppBuilder
+pub const magic_channels::zoho::DEFAULT_URL: &str
+#[non_exhaustive] pub enum magic_channels::Category
+pub magic_channels::Category::Marketing
+pub magic_channels::Category::Utility
+impl core::clone::Clone for magic_channels::Category
+pub fn magic_channels::Category::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::Category
+impl core::cmp::PartialEq for magic_channels::Category
+pub fn magic_channels::Category::eq(&self, &Self) -> bool
+impl core::default::Default for magic_channels::Category
+pub fn magic_channels::Category::default() -> Self
+impl core::fmt::Debug for magic_channels::Category
+pub fn magic_channels::Category::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for magic_channels::Category
+impl core::marker::StructuralPartialEq for magic_channels::Category
+impl core::marker::Freeze for magic_channels::Category
+impl core::marker::Send for magic_channels::Category
+impl core::marker::Sync for magic_channels::Category
+impl core::marker::Unpin for magic_channels::Category
+impl core::marker::UnsafeUnpin for magic_channels::Category
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Category
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Category
+pub enum magic_channels::Content
+pub magic_channels::Content::Body(magic_channels::Body)
+pub magic_channels::Content::Template(magic_channels::Template)
+impl core::clone::Clone for magic_channels::Content
+pub fn magic_channels::Content::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::Content
+impl core::cmp::PartialEq for magic_channels::Content
+pub fn magic_channels::Content::eq(&self, &Self) -> bool
+impl core::convert::From<magic_channels::Body> for magic_channels::Content
+pub fn magic_channels::Content::from(magic_channels::Body) -> Self
+impl core::convert::From<magic_channels::Template> for magic_channels::Content
+pub fn magic_channels::Content::from(magic_channels::Template) -> Self
+impl core::fmt::Debug for magic_channels::Content
+pub fn magic_channels::Content::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::Content
+impl core::marker::Freeze for magic_channels::Content
+impl core::marker::Send for magic_channels::Content
+impl core::marker::Sync for magic_channels::Content
+impl core::marker::Unpin for magic_channels::Content
+impl core::marker::UnsafeUnpin for magic_channels::Content
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Content
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Content
+#[non_exhaustive] pub enum magic_channels::SendError
+pub magic_channels::SendError::Failed(alloc::string::String)
+pub magic_channels::SendError::Invalid(alloc::string::String)
+pub magic_channels::SendError::NotConfigured(alloc::string::String)
+pub magic_channels::SendError::Refused(alloc::string::String)
+pub magic_channels::SendError::Timeout
+pub magic_channels::SendError::Unreachable(alloc::string::String)
+impl magic_channels::SendError
+pub fn magic_channels::SendError::from_status(u16, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::SendError::is_transient(&self) -> bool
+impl core::clone::Clone for magic_channels::SendError
+pub fn magic_channels::SendError::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::SendError
+impl core::cmp::PartialEq for magic_channels::SendError
+pub fn magic_channels::SendError::eq(&self, &Self) -> bool
+impl core::error::Error for magic_channels::SendError
+impl core::fmt::Debug for magic_channels::SendError
+pub fn magic_channels::SendError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for magic_channels::SendError
+pub fn magic_channels::SendError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::SendError
+impl core::marker::Freeze for magic_channels::SendError
+impl core::marker::Send for magic_channels::SendError
+impl core::marker::Sync for magic_channels::SendError
+impl core::marker::Unpin for magic_channels::SendError
+impl core::marker::UnsafeUnpin for magic_channels::SendError
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::SendError
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::SendError
+#[non_exhaustive] pub struct magic_channels::Body
+pub magic_channels::Body::html: core::option::Option<alloc::string::String>
+pub magic_channels::Body::subject: core::option::Option<alloc::string::String>
+pub magic_channels::Body::text: alloc::string::String
+impl magic_channels::Body
+pub fn magic_channels::Body::html(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::Body::render(&self, &magic_channels::Variables) -> core::result::Result<magic_channels::Body, magic_channels::SendError>
+pub fn magic_channels::Body::subject(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::Body::text(impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for magic_channels::Body
+pub fn magic_channels::Body::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::Body
+impl core::cmp::PartialEq for magic_channels::Body
+pub fn magic_channels::Body::eq(&self, &Self) -> bool
+impl core::convert::From<magic_channels::Body> for magic_channels::Content
+pub fn magic_channels::Content::from(magic_channels::Body) -> Self
+impl core::fmt::Debug for magic_channels::Body
+pub fn magic_channels::Body::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::Body
+impl core::marker::Freeze for magic_channels::Body
+impl core::marker::Send for magic_channels::Body
+impl core::marker::Sync for magic_channels::Body
+impl core::marker::Unpin for magic_channels::Body
+impl core::marker::UnsafeUnpin for magic_channels::Body
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Body
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Body
+pub struct magic_channels::Disabled
+impl core::clone::Clone for magic_channels::Disabled
+pub fn magic_channels::Disabled::clone(&self) -> Self
+impl core::default::Default for magic_channels::Disabled
+pub fn magic_channels::Disabled::default() -> Self
+impl core::fmt::Debug for magic_channels::Disabled
+pub fn magic_channels::Disabled::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for magic_channels::Disabled
+impl magic_channels::Chat for magic_channels::Disabled
+pub fn magic_channels::Disabled::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::Mailer for magic_channels::Disabled
+pub fn magic_channels::Disabled::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::TemplateCatalog for magic_channels::Disabled
+pub fn magic_channels::Disabled::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn magic_channels::Disabled::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::WhatsApp for magic_channels::Disabled
+pub fn magic_channels::Disabled::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl core::marker::Freeze for magic_channels::Disabled
+impl core::marker::Send for magic_channels::Disabled
+impl core::marker::Sync for magic_channels::Disabled
+impl core::marker::Unpin for magic_channels::Disabled
+impl core::marker::UnsafeUnpin for magic_channels::Disabled
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Disabled
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Disabled
+#[non_exhaustive] pub struct magic_channels::Message
+pub magic_channels::Message::content: magic_channels::Content
+pub magic_channels::Message::to: alloc::string::String
+pub magic_channels::Message::variables: magic_channels::Variables
+impl magic_channels::Message
+pub fn magic_channels::Message::missing(&self, &[alloc::string::String]) -> alloc::vec::Vec<alloc::string::String>
+pub fn magic_channels::Message::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<magic_channels::Content>) -> Self
+pub fn magic_channels::Message::with(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for magic_channels::Message
+pub fn magic_channels::Message::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::Message
+impl core::cmp::PartialEq for magic_channels::Message
+pub fn magic_channels::Message::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::Message
+pub fn magic_channels::Message::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::Message
+impl core::marker::Freeze for magic_channels::Message
+impl core::marker::Send for magic_channels::Message
+impl core::marker::Sync for magic_channels::Message
+impl core::marker::Unpin for magic_channels::Message
+impl core::marker::UnsafeUnpin for magic_channels::Message
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Message
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Message
+#[non_exhaustive] pub struct magic_channels::NewTemplate
+pub magic_channels::NewTemplate::body: alloc::string::String
+pub magic_channels::NewTemplate::category: magic_channels::Category
+pub magic_channels::NewTemplate::examples: alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
+pub magic_channels::NewTemplate::language: alloc::string::String
+pub magic_channels::NewTemplate::name: alloc::string::String
+impl magic_channels::NewTemplate
+pub fn magic_channels::NewTemplate::category(self, magic_channels::Category) -> Self
+pub fn magic_channels::NewTemplate::example(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::NewTemplate::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for magic_channels::NewTemplate
+pub fn magic_channels::NewTemplate::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::NewTemplate
+impl core::cmp::PartialEq for magic_channels::NewTemplate
+pub fn magic_channels::NewTemplate::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::NewTemplate
+pub fn magic_channels::NewTemplate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::NewTemplate
+impl core::marker::Freeze for magic_channels::NewTemplate
+impl core::marker::Send for magic_channels::NewTemplate
+impl core::marker::Sync for magic_channels::NewTemplate
+impl core::marker::Unpin for magic_channels::NewTemplate
+impl core::marker::UnsafeUnpin for magic_channels::NewTemplate
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::NewTemplate
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::NewTemplate
+pub struct magic_channels::RemoteTemplate
+pub magic_channels::RemoteTemplate::body: alloc::string::String
+pub magic_channels::RemoteTemplate::category: core::option::Option<alloc::string::String>
+pub magic_channels::RemoteTemplate::id: alloc::string::String
+pub magic_channels::RemoteTemplate::language: alloc::string::String
+pub magic_channels::RemoteTemplate::name: alloc::string::String
+pub magic_channels::RemoteTemplate::rejected_reason: core::option::Option<alloc::string::String>
+pub magic_channels::RemoteTemplate::status: alloc::string::String
+impl magic_channels::RemoteTemplate
+pub fn magic_channels::RemoteTemplate::template(&self) -> magic_channels::Template
+impl core::clone::Clone for magic_channels::RemoteTemplate
+pub fn magic_channels::RemoteTemplate::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::RemoteTemplate
+impl core::cmp::PartialEq for magic_channels::RemoteTemplate
+pub fn magic_channels::RemoteTemplate::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::RemoteTemplate
+pub fn magic_channels::RemoteTemplate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::RemoteTemplate
+impl core::marker::Freeze for magic_channels::RemoteTemplate
+impl core::marker::Send for magic_channels::RemoteTemplate
+impl core::marker::Sync for magic_channels::RemoteTemplate
+impl core::marker::Unpin for magic_channels::RemoteTemplate
+impl core::marker::UnsafeUnpin for magic_channels::RemoteTemplate
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::RemoteTemplate
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::RemoteTemplate
+#[non_exhaustive] pub struct magic_channels::Template
+pub magic_channels::Template::language: core::option::Option<alloc::string::String>
+pub magic_channels::Template::name: alloc::string::String
+pub magic_channels::Template::variables: alloc::vec::Vec<alloc::string::String>
+impl magic_channels::Template
+pub fn magic_channels::Template::language(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::Template::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::Template::uses<I, S>(self, I) -> Self where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::Into<alloc::string::String>
+impl core::clone::Clone for magic_channels::Template
+pub fn magic_channels::Template::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::Template
+impl core::cmp::PartialEq for magic_channels::Template
+pub fn magic_channels::Template::eq(&self, &Self) -> bool
+impl core::convert::From<magic_channels::Template> for magic_channels::Content
+pub fn magic_channels::Content::from(magic_channels::Template) -> Self
+impl core::fmt::Debug for magic_channels::Template
+pub fn magic_channels::Template::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::Template
+impl core::marker::Freeze for magic_channels::Template
+impl core::marker::Send for magic_channels::Template
+impl core::marker::Sync for magic_channels::Template
+impl core::marker::Unpin for magic_channels::Template
+impl core::marker::UnsafeUnpin for magic_channels::Template
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Template
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Template
+pub const magic_channels::DEFAULT_TIMEOUT: core::time::Duration
+pub trait magic_channels::Chat: core::marker::Send + core::marker::Sync
+pub fn magic_channels::Chat::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::Chat for magic_channels::Disabled
+pub fn magic_channels::Disabled::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::Chat for magic_channels::mattermost::Mattermost
+pub fn magic_channels::mattermost::Mattermost::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub trait magic_channels::Mailer: core::marker::Send + core::marker::Sync
+pub fn magic_channels::Mailer::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::Mailer for magic_channels::Disabled
+pub fn magic_channels::Disabled::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::Mailer for magic_channels::zoho::ZohoMail
+pub fn magic_channels::zoho::ZohoMail::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub trait magic_channels::TemplateCatalog: core::marker::Send + core::marker::Sync
+pub fn magic_channels::TemplateCatalog::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn magic_channels::TemplateCatalog::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::TemplateCatalog for magic_channels::Disabled
+pub fn magic_channels::Disabled::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn magic_channels::Disabled::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::TemplateCatalog for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn magic_channels::meta::MetaWhatsApp::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub trait magic_channels::WhatsApp: core::marker::Send + core::marker::Sync
+pub fn magic_channels::WhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::WhatsApp for magic_channels::Disabled
+pub fn magic_channels::Disabled::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::WhatsApp for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::WhatsApp for magic_channels::zoho::ZohoWhatsApp
+pub fn magic_channels::zoho::ZohoWhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn magic_channels::render(&str, &magic_channels::Variables) -> core::result::Result<alloc::string::String, magic_channels::SendError>
+pub fn magic_channels::variables_of(&str) -> alloc::vec::Vec<alloc::string::String>
+pub type magic_channels::Variables = alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
