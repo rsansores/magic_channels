@@ -1,6 +1,6 @@
 [package]
 name = "magic_channels"
-version = "0.1.0"
+version = "0.2.0"
 description = "Send email, WhatsApp and chat messages through interchangeable providers: one trait per channel, each provider a cargo feature, every send bounded by a timeout and every failure told apart as worth retrying or not"
 keywords = ["email", "whatsapp", "messaging", "notifications", "chat"]
 categories = ["email", "network-programming", "api-bindings"]

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-03
 
 What a provider says back: how a message fared, and the messages people
 send in. Every change is an addition; nothing a 0.1 caller names changed,
