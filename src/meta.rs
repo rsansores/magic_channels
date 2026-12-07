@@ -24,7 +24,7 @@ mod webhook;
 pub use webhook::{MetaWebhook, MetaWebhookBuilder, SIGNATURE_HEADER};
 
 use crate::http::{
-    base_url, client, exchange, plain, refused, required, start_of, transport, Secret,
+    answered, base_url, client, exchange, plain, refused, required, start_of, transport, Secret,
 };
 use crate::{
     Category, Content, Message, NewTemplate, RemoteTemplate, SendError, SettingsCheck, Template,
@@ -373,7 +373,7 @@ fn refusal(status: StatusCode, body: &str) -> SendError {
         .or(error.message)
         .unwrap_or_else(|| start_of(body));
     if transient {
-        SendError::Failed(format!("HTTP {status}: {said}"))
+        SendError::Failed(answered(status, &said))
     } else {
         refused(status, &said)
     }

@@ -167,6 +167,27 @@ mod zoho {
         assert!(matches!(err, SendError::Refused(_)), "{err:?}");
     }
 
+    /// Zoho's answer is the verdict: one that stalls before its body is
+    /// read is no answer, never a refusal.
+    #[tokio::test]
+    async fn an_objection_that_stalls_halfway_is_a_timeout_not_a_refusal() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read(&mut socket).await;
+            let head = "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n{\"error\":";
+            socket.write_all(head.as_bytes()).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let mailer = ZohoMail::builder("k3y", "notices@example.com")
+            .url(url)
+            .timeout(std::time::Duration::from_millis(300))
+            .build()
+            .unwrap();
+        assert_eq!(mailer.check().await.unwrap_err(), SendError::Timeout);
+    }
+
     #[tokio::test]
     async fn zoho_failing_during_a_check_is_transient_not_a_refusal() {
         let (url, _seen) = serve(&[(503, MISSING_FIELD)]).await;

@@ -80,9 +80,9 @@ pub(crate) fn client(timeout: Duration) -> Result<reqwest::Client, SendError> {
 pub(crate) enum Answer {
     /// A 2xx.
     Success(reqwest::Response),
-    /// Any other status, and the body it came with — empty when it could
-    /// not be read, so the status alone tells it apart.
-    Other(StatusCode, String),
+    /// Any other status, and the body it came with, or why it could not be
+    /// read.
+    Other(StatusCode, Result<String, SendError>),
 }
 
 /// Sends `request` and reads what came back, failing only when nothing did.
@@ -94,7 +94,7 @@ pub(crate) async fn answer(request: reqwest::RequestBuilder) -> Result<Answer, S
     }
     Ok(Answer::Other(
         status,
-        response.text().await.unwrap_or_default(),
+        response.text().await.map_err(transport),
     ))
 }
 
@@ -106,14 +106,21 @@ pub(crate) async fn exchange(
 ) -> Result<reqwest::Response, SendError> {
     match answer(request).await? {
         Answer::Success(response) => Ok(response),
-        Answer::Other(status, body) => Err(refusal(status, &body)),
+        // A body that cannot be read leaves the status to tell it apart.
+        Answer::Other(status, body) => Err(refusal(status, &body.unwrap_or_default())),
     }
 }
 
 /// A non-2xx answer told apart by its status ([`SendError::from_status`]),
 /// `said` being what the provider said in it.
 pub(crate) fn refused(status: StatusCode, said: &str) -> SendError {
-    SendError::from_status(status.as_u16(), format!("HTTP {status}: {said}"))
+    SendError::from_status(status.as_u16(), answered(status, said))
+}
+
+/// What a provider answered with `status`, saying `said`, as every error
+/// tells it.
+pub(crate) fn answered(status: StatusCode, said: &str) -> String {
+    format!("HTTP {status}: {said}")
 }
 
 /// [`refused`], with the start of the body as what was said: the refusal of

@@ -136,7 +136,8 @@ pub trait Chat: Send + Sync {
 ///   know or that may not read what the check reads, a sender or an
 ///   account not the key's, where the provider tells. Each provider's
 ///   `check` says what it asks.
-/// - [`SendError::Failed`] (a 5xx, a 429), [`SendError::Timeout`],
+/// - [`SendError::Failed`] (a 5xx, a 429, or a code of the provider's
+///   saying it is busy), [`SendError::Timeout`],
 ///   [`SendError::Unreachable`]: the provider could not say; the settings
 ///   are neither right nor wrong yet.
 /// - [`SendError::NotConfigured`]: the channel is off ([`Disabled`]).

@@ -271,6 +271,8 @@ async fn probe(
     match answer(request).await? {
         Answer::Success(_) => Ok(()),
         Answer::Other(status, body) => {
+            // The body is the verdict: one that cannot be read is no answer.
+            let body = body?;
             let objection = status.is_client_error()
                 && !matches!(status.as_u16(), 401 | 403 | 429)
                 && objects_past_the_key(&body);
