@@ -26,8 +26,10 @@ mod webhook;
 
 pub use webhook::{ZohoWebhook, ZohoWebhookBuilder, DEFAULT_TOLERANCE, SIGNATURE_HEADER};
 
-use crate::http::{base_url, client, exchange, required, start_of, Secret};
-use crate::{Content, Mailer, Message, SendError, Template, WhatsApp, DEFAULT_TIMEOUT};
+use crate::http::{base_url, client, exchange, required, start_of, transport, Secret};
+use crate::{
+    Content, Mailer, Message, SendError, SettingsCheck, Template, WhatsApp, DEFAULT_TIMEOUT,
+};
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
 use serde_json::{json, Value};
@@ -39,6 +41,10 @@ use std::time::Duration;
 pub const DEFAULT_URL: &str = "https://cpaas.zoho.com";
 
 const SCHEME: &str = "Zoho-enczapikey";
+
+/// Zoho's code for a request missing a field it needs: what it answers a
+/// request whose key it took.
+const MISSING_FIELD: &str = "TM_3201";
 
 /// The longest `client_reference` Zoho keeps.
 const MOST_REFERENCE: usize = 100;
@@ -123,6 +129,29 @@ impl Mailer for ZohoMail {
     }
 }
 
+#[async_trait]
+impl SettingsCheck for ZohoMail {
+    /// Posts a mail with a sender and nothing else — no recipient, no
+    /// subject — to the address a mail goes to. Zoho has no read its sending
+    /// key may make, and it checks the key before the mail: it refuses a key
+    /// it does not know, and a key it takes it answers that the mail lacks
+    /// its fields. Nothing is sent. See [`SettingsCheck`] for what the
+    /// answer means.
+    async fn check(&self) -> Result<(), SendError> {
+        let mut sender = json!({ "address": self.from });
+        if let Some(name) = &self.from_name {
+            sender["name"] = json!(name);
+        }
+        probe(
+            &self.http,
+            &format!("{}/v1.1/email", self.url),
+            &self.authorization,
+            json!({ "from": sender }),
+        )
+        .await
+    }
+}
+
 /// WhatsApp through Zoho CPaaS, from an approved template: a [`WhatsApp`].
 #[derive(Debug, Clone)]
 pub struct ZohoWhatsApp {
@@ -202,6 +231,59 @@ impl WhatsApp for ZohoWhatsApp {
         )
         .await
     }
+}
+
+#[async_trait]
+impl SettingsCheck for ZohoWhatsApp {
+    /// Posts a message with a sender and nothing else — no recipient, no
+    /// template — as [`ZohoMail`]'s check does: Zoho refuses a key it does
+    /// not know, and answers a key it takes that the message lacks its
+    /// fields. Nothing is sent.
+    async fn check(&self) -> Result<(), SendError> {
+        probe(
+            &self.http,
+            &format!("{}/v1.1/whatsapp", self.url),
+            &self.authorization,
+            json!({ "from": self.from }),
+        )
+        .await
+    }
+}
+
+/// Posts `body`, a request with no recipient: `Ok` when Zoho took the key —
+/// it answers that a field is missing ([`MISSING_FIELD`]), or, against all
+/// expectation, that it took the request — and its refusal otherwise.
+async fn probe(
+    http: &reqwest::Client,
+    url: &str,
+    authorization: &HeaderValue,
+    body: Value,
+) -> Result<(), SendError> {
+    let response = http
+        .post(url)
+        .header(AUTHORIZATION, authorization.clone())
+        .json(&body)
+        .send()
+        .await
+        .map_err(transport)?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = response.text().await.map_err(transport)?;
+    if status.is_client_error() && code(&body).as_deref() == Some(MISSING_FIELD) {
+        return Ok(());
+    }
+    Err(SendError::from_status(
+        status.as_u16(),
+        format!("HTTP {status}: {}", start_of(&body)),
+    ))
+}
+
+/// The error code of Zoho's answer `body`: `{"error":{"code":"TM_3201",…}}`.
+fn code(body: &str) -> Option<String> {
+    let answer: Value = serde_json::from_str(body).ok()?;
+    answer["error"]["code"].as_str().map(str::to_string)
 }
 
 async fn post(
@@ -404,6 +486,16 @@ mod tests {
             mail_body("a@example.com", None, &template),
             Err(SendError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn the_code_of_an_answer_is_its_errors_code() {
+        assert_eq!(
+            code(r#"{"error":{"code":"TM_3201","details":[]}}"#).as_deref(),
+            Some(MISSING_FIELD)
+        );
+        assert_eq!(code(r#"{"error":{"details":[{"code":"TM_3201"}]}}"#), None);
+        assert_eq!(code("TM_3201"), None);
     }
 
     #[test]

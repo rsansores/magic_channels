@@ -25,8 +25,8 @@ pub use webhook::{MetaWebhook, MetaWebhookBuilder, SIGNATURE_HEADER};
 
 use crate::http::{base_url, client, exchange, required, start_of, transport, Secret};
 use crate::{
-    Category, Content, Message, NewTemplate, RemoteTemplate, SendError, Template, TemplateCatalog,
-    WhatsApp, DEFAULT_TIMEOUT,
+    Category, Content, Message, NewTemplate, RemoteTemplate, SendError, SettingsCheck, Template,
+    TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
 };
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
@@ -165,6 +165,27 @@ impl WhatsApp for MetaWhatsApp {
         self.exchange(self.http.post(url).json(&body))
             .await
             .map(drop)
+    }
+}
+
+#[async_trait]
+impl SettingsCheck for MetaWhatsApp {
+    /// Reads the phone number with the token — `GET /{phone-number-id}` —
+    /// and, when the sender has a business account, the first of its
+    /// templates, as [`TemplateCatalog::list`] reads them. Meta refuses a
+    /// token it does not know, one expired, or one not granted the number or
+    /// the account: [`SendError::Refused`].
+    async fn check(&self) -> Result<(), SendError> {
+        let number = format!("{}/{}?fields=id", self.graph_url, self.phone_number_id);
+        self.exchange(self.http.get(number)).await?;
+        if let Some(account) = &self.business_account_id {
+            let templates = format!(
+                "{}/{account}/message_templates?fields=id&limit=1",
+                self.graph_url
+            );
+            self.exchange(self.http.get(templates)).await?;
+        }
+        Ok(())
     }
 }
 

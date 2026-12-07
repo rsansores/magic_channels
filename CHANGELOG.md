@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+Asking a provider whether it takes its settings, without sending. Every
+change is an addition; nothing a 0.2 caller names changed, and no failure
+is classified differently.
+
+- **`SettingsCheck`**, a new trait: `check` asks the provider whether it
+  takes the settings a sender was built with, and sends nothing — for an
+  application that checks a channel's settings when they are saved. `Ok`
+  is taken; `SendError::Refused` is refused (a key unknown or expired, a
+  sender or an account not the key's); `Failed`, `Timeout` and
+  `Unreachable` are the provider unable to say. `Disabled` implements it,
+  refusing as `NotConfigured`.
+- `meta`: `MetaWhatsApp` reads its phone number (`GET /{phone-number-id}`)
+  and, given a business account, the first of its templates.
+- `zoho`: `ZohoMail` and `ZohoWhatsApp` post a request with a sender and no
+  recipient. Zoho has no read its sending key may make; it checks the key
+  before the request, so a key it does not know is refused (`SERR_157`),
+  and one it takes is answered that a field is missing (`TM_3201`), which
+  is `Ok`.
+- `mattermost`: `Mattermost` reads the bot's own user
+  (`GET /api/v4/users/me`).
+
 ## 0.2.0 — 2026-12-03
 
 What a provider says back: how a message fared, and the messages people

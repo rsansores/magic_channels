@@ -110,12 +110,50 @@ must keep a literal `{{` — relayed from somewhere else — goes in as a value:
 `NotConfigured`: what a channel is when it is switched off, so a message is
 refused and kept rather than lost.
 
+### Checking settings
+
+Every sender is a `SettingsCheck`: `check` asks the provider whether it
+takes the settings the sender was built with, and sends nothing — what an
+application does when a channel's settings are saved, rather than learning
+on the first message that a key was wrong.
+
+```rust
+use magic_channels::meta::MetaWhatsApp;
+use magic_channels::{SendError, SettingsCheck};
+
+/// Whether settings typed into a form may be saved: `Ok(true)` when Meta
+/// took them, `Ok(false)` when it refused them.
+async fn may_save(token: String, phone_number_id: String) -> Result<bool, SendError> {
+    let whatsapp = MetaWhatsApp::builder(token, phone_number_id)
+        .business_account("<business account id>")
+        .build()?;
+    match whatsapp.check().await {
+        Ok(()) => Ok(true),
+        // Meta refused the token, the number or the account.
+        Err(SendError::Refused(_)) => Ok(false),
+        // Meta could not say (failing, busy, silent, unreachable): the
+        // settings are neither right nor wrong yet. A check sends nothing,
+        // so asking again is safe.
+        Err(e) => Err(e),
+    }
+}
+```
+
+| Provider                  | What `check` asks                                             |
+| ------------------------- | ------------------------------------------------------------- |
+| `meta::MetaWhatsApp`      | the phone number, and the business account's templates when it has one |
+| `zoho::ZohoMail`, `zoho::ZohoWhatsApp` | a request with a sender and no recipient: Zoho checks the key first, and answers a key it takes that the request lacks its fields — nothing is sent |
+| `mattermost::Mattermost`  | the bot's own user                                            |
+| `Disabled`                | nothing: `NotConfigured`                                      |
+
 ### Template catalogue
 
 Where the provider has an API for its templates — Meta's does — the
 `TemplateCatalog` lists them and submits new ones for approval.
-`RemoteTemplate::template` turns one into the `Template` a message sends
-with, the variables read from its body.
+Each `RemoteTemplate` carries the provider's `status` of it (Meta's
+`APPROVED`, `PENDING`, `REJECTED`…), so a caller can offer only the
+approved ones; `RemoteTemplate::template` turns one into the `Template` a
+message sends with, the variables read from its body.
 
 ### Errors
 

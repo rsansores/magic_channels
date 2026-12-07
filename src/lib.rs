@@ -39,6 +39,10 @@
 //! # }
 //! ```
 //!
+//! Before any of that, a [`SettingsCheck`] asks a provider whether it takes
+//! the settings it was built with, sending nothing: what an application
+//! does when a channel's settings are saved.
+//!
 //! What a provider says back comes through its webhook: a
 //! [`DeliveryWebhook`] reads how messages fared into [`DeliveryUpdate`]s,
 //! an [`InboundWebhook`] the messages people send in into
@@ -57,6 +61,8 @@
 //!   its [`TemplateCatalog`]; [`meta::MetaWebhook`], delivery status and
 //!   inbound messages.
 //! - `mattermost`: [`mattermost::Mattermost`], posts in a channel.
+//!
+//! Each sender above is a [`SettingsCheck`] as well.
 //!
 //! # Public dependencies
 //!
@@ -117,6 +123,28 @@ pub trait Chat: Send + Sync {
     async fn post(&self, message: &Message) -> Result<(), SendError>;
 }
 
+/// Whether a provider takes the settings it was built with — its key, its
+/// sender, its account — asked without sending anything, so an application
+/// can check a channel's settings when they are saved rather than on the
+/// first message.
+///
+/// A check sends nothing, so asking again is always safe. What its error
+/// tells is whose answer it is:
+///
+/// - `Ok(())`: the provider took the settings.
+/// - [`SendError::Refused`]: the provider refused them — a key it does not
+///   know or that may not do what the channel needs, a sender or an
+///   account that is not the key's. Saving them would fail every send.
+/// - [`SendError::Failed`] (a 5xx, a 429), [`SendError::Timeout`],
+///   [`SendError::Unreachable`]: the provider could not say; the settings
+///   are neither right nor wrong yet.
+/// - [`SendError::NotConfigured`]: the channel is off ([`Disabled`]).
+#[async_trait]
+pub trait SettingsCheck: Send + Sync {
+    /// Asks the provider whether it takes the settings, sending nothing.
+    async fn check(&self) -> Result<(), SendError>;
+}
+
 /// Nothing sends: every channel refuses with [`SendError::NotConfigured`].
 /// What a channel is when it is off, so a message is refused and kept rather
 /// than lost.
@@ -154,6 +182,13 @@ impl TemplateCatalog for Disabled {
     }
 }
 
+#[async_trait]
+impl SettingsCheck for Disabled {
+    async fn check(&self) -> Result<(), SendError> {
+        Err(SendError::NotConfigured("settings".into()))
+    }
+}
+
 impl DeliveryWebhook for Disabled {
     fn parse_status(&self, _: &WebhookRequest<'_>) -> Result<Vec<DeliveryUpdate>, WebhookError> {
         Err(WebhookError::NotConfigured("delivery status".into()))
@@ -186,6 +221,7 @@ mod tests {
             whatsapp.send(&message).await.unwrap_err(),
             chat.post(&message).await.unwrap_err(),
             Disabled.list().await.unwrap_err(),
+            Disabled.check().await.unwrap_err(),
         ] {
             assert!(matches!(err, SendError::NotConfigured(_)));
             assert!(!err.is_transient());
