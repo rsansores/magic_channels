@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-07
 
 Asking a provider whether it takes its settings, without sending. Every
 change to the API is an addition; one failure is classified differently:
