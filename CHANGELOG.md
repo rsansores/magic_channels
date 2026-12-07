@@ -3,25 +3,31 @@
 ## Unreleased
 
 Asking a provider whether it takes its settings, without sending. Every
-change is an addition; nothing a 0.2 caller names changed, and no failure
-is classified differently.
+change to the API is an addition; one failure is classified differently:
+Meta's rate limits and outages answered with a 4xx.
 
 - **`SettingsCheck`**, a new trait: `check` asks the provider whether it
   takes the settings a sender was built with, and sends nothing — for an
   application that checks a channel's settings when they are saved. `Ok`
   is taken; `SendError::Refused` is refused (a key unknown or expired, a
-  sender or an account not the key's); `Failed`, `Timeout` and
-  `Unreachable` are the provider unable to say. `Disabled` implements it,
-  refusing as `NotConfigured`.
-- `meta`: `MetaWhatsApp` reads its phone number (`GET /{phone-number-id}`)
-  and, given a business account, the first of its templates.
+  sender or an account not the key's, where the provider tells); `Failed`,
+  `Timeout` and `Unreachable` are the provider unable to say. `Disabled`
+  implements it, refusing as `NotConfigured`.
+- `meta`: `MetaWhatsApp` reads its phone number (`GET /{phone-number-id}`);
+  given a business account, it reads the account's phone numbers instead,
+  every page, and refuses a number not among them.
 - `zoho`: `ZohoMail` and `ZohoWhatsApp` post a request with a sender and no
   recipient. Zoho has no read its sending key may make; it checks the key
-  before the request, so a key it does not know is refused (`SERR_157`),
-  and one it takes is answered that a field is missing (`TM_3201`), which
-  is `Ok`.
+  before the request, so a key it does not know is refused (`TM_4001`, as
+  `SERR_157`, an HTTP 401), and any other objection of Zoho's — `TM_3201`,
+  the recipient missing — means it took the key, which is `Ok`. An answer
+  not in Zoho's shape is refused.
 - `mattermost`: `Mattermost` reads the bot's own user
   (`GET /api/v4/users/me`).
+- **Classified differently:** a Meta answer with a 4xx whose error code
+  says Meta is down or overloaded (2, 131016, 133004) or a rate limit was
+  reached (4, 80007, 130429, 131056) is `Failed`, transient, where 0.2 made
+  it `Refused`. A send refused with one of them is now worth trying again.
 
 ## 0.2.0 — 2026-12-03
 

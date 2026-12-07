@@ -133,8 +133,9 @@ pub trait Chat: Send + Sync {
 ///
 /// - `Ok(())`: the provider took the settings.
 /// - [`SendError::Refused`]: the provider refused them — a key it does not
-///   know or that may not do what the channel needs, a sender or an
-///   account that is not the key's. Saving them would fail every send.
+///   know or that may not read what the check reads, a sender or an
+///   account not the key's, where the provider tells. Each provider's
+///   `check` says what it asks.
 /// - [`SendError::Failed`] (a 5xx, a 429), [`SendError::Timeout`],
 ///   [`SendError::Unreachable`]: the provider could not say; the settings
 ///   are neither right nor wrong yet.

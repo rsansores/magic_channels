@@ -23,13 +23,17 @@ mod webhook;
 
 pub use webhook::{MetaWebhook, MetaWebhookBuilder, SIGNATURE_HEADER};
 
-use crate::http::{base_url, client, exchange, required, start_of, transport, Secret};
+use crate::http::{
+    base_url, client, exchange, plain, refused, required, start_of, transport, Secret,
+};
 use crate::{
     Category, Content, Message, NewTemplate, RemoteTemplate, SendError, SettingsCheck, Template,
     TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
 };
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
+use reqwest::StatusCode;
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -39,10 +43,16 @@ use std::time::Duration;
 /// one it has tested with [`MetaWhatsAppBuilder::graph_url`].
 pub const DEFAULT_GRAPH_URL: &str = "https://graph.facebook.com/v24.0";
 
-/// The most pages of templates a [`TemplateCatalog::list`] reads, a hundred
-/// templates each: far more than an account holds, so the bound only keeps a
+/// The most pages of a listing — templates, phone numbers — read, a hundred
+/// entries each: far more than an account holds, so the bound only keeps a
 /// cursor that loops from holding the caller.
 const MOST_PAGES: usize = 100;
+
+/// Meta's codes for a refusal that is no refusal: Meta down or overloaded
+/// (2, 131016, 133004), or a rate limit reached (4, 80007, 130429, 131056) —
+/// answered with a 4xx, they are [`SendError::Failed`] like a 5xx or a 429.
+/// From the Cloud API's error codes, retrieved 2026-12-07.
+const TRANSIENT: [i64; 7] = [2, 4, 80007, 130429, 131016, 131056, 133004];
 
 /// The longest `biz_opaque_callback_data` Meta keeps.
 const MOST_REFERENCE: usize = 512;
@@ -131,14 +141,42 @@ impl MetaWhatsApp {
 
     /// `next`, a page Meta points to, when it is on the Graph API's own
     /// scheme, host and port.
-    fn same_host(&self, next: String) -> Result<String, SendError> {
+    fn same_host(&self, next: String, what: &str) -> Result<String, SendError> {
         let origin = |url: &str| reqwest::Url::parse(url).map(|u| u.origin()).ok();
         match (origin(&next), origin(&self.graph_url)) {
             (Some(theirs), Some(ours)) if theirs == ours => Ok(next),
-            _ => Err(SendError::Refused(
-                "Meta pointed the next page of templates away from the Graph API".into(),
-            )),
+            _ => Err(SendError::Refused(format!(
+                "Meta pointed the next page of the {what} listing away from the Graph API"
+            ))),
         }
+    }
+
+    /// Every entry of the listing at `url`, page after page. A listing that
+    /// does not end within [`MOST_PAGES`], or whose next page is not on the
+    /// Graph API's host, is [`SendError::Refused`]: never a partial list,
+    /// and never the token sent elsewhere.
+    async fn listing<T: DeserializeOwned>(
+        &self,
+        mut url: String,
+        what: &str,
+    ) -> Result<Vec<T>, SendError> {
+        let mut all = Vec::new();
+        for _ in 0..MOST_PAGES {
+            let page: Page<T> = self
+                .exchange(self.http.get(&url))
+                .await?
+                .json()
+                .await
+                .map_err(transport)?;
+            all.extend(page.data);
+            match page.paging.and_then(|p| p.next) {
+                None => return Ok(all),
+                Some(next) => url = self.same_host(next, what)?,
+            }
+        }
+        Err(SendError::Refused(format!(
+            "the {what} listing did not end within {MOST_PAGES} pages"
+        )))
     }
 
     async fn exchange(
@@ -147,7 +185,7 @@ impl MetaWhatsApp {
     ) -> Result<reqwest::Response, SendError> {
         exchange(
             request.header(AUTHORIZATION, self.authorization.clone()),
-            said,
+            refusal,
         )
         .await
     }
@@ -170,22 +208,32 @@ impl WhatsApp for MetaWhatsApp {
 
 #[async_trait]
 impl SettingsCheck for MetaWhatsApp {
-    /// Reads the phone number with the token — `GET /{phone-number-id}` —
-    /// and, when the sender has a business account, the first of its
-    /// templates, as [`TemplateCatalog::list`] reads them. Meta refuses a
-    /// token it does not know, one expired, or one not granted the number or
-    /// the account: [`SendError::Refused`].
+    /// Reads the phone number with the token, `GET /{phone-number-id}`; or,
+    /// when the sender has a business account, the account's phone numbers,
+    /// `GET /{business-account-id}/phone_numbers`, and refuses the settings
+    /// when the sender's number is not among them — its templates would be
+    /// another account's. Meta refuses a token it does not know, one
+    /// expired, or one not granted the number or the account:
+    /// [`SendError::Refused`]. The token must be allowed to read what the
+    /// check reads.
     async fn check(&self) -> Result<(), SendError> {
-        let number = format!("{}/{}?fields=id", self.graph_url, self.phone_number_id);
-        self.exchange(self.http.get(number)).await?;
-        if let Some(account) = &self.business_account_id {
-            let templates = format!(
-                "{}/{account}/message_templates?fields=id&limit=1",
-                self.graph_url
-            );
-            self.exchange(self.http.get(templates)).await?;
+        let Some(account) = &self.business_account_id else {
+            let number = format!("{}/{}?fields=id", self.graph_url, self.phone_number_id);
+            return self.exchange(self.http.get(number)).await.map(drop);
+        };
+        let url = format!(
+            "{}/{account}/phone_numbers?fields=id&limit=100",
+            self.graph_url
+        );
+        let numbers: Vec<Id> = self.listing(url, "phone number").await?;
+        if numbers.iter().any(|n| n.id == self.phone_number_id) {
+            Ok(())
+        } else {
+            Err(SendError::Refused(format!(
+                "the phone number {} is not one of the business account {account}'s",
+                self.phone_number_id
+            )))
         }
-        Ok(())
     }
 }
 
@@ -196,28 +244,13 @@ impl TemplateCatalog for MetaWhatsApp {
     /// the Graph API's host, is [`SendError::Refused`]: never a partial list,
     /// and never the token sent elsewhere.
     async fn list(&self) -> Result<Vec<RemoteTemplate>, SendError> {
-        let mut url = format!(
+        let url = format!(
             "{}/{}/message_templates?fields=id,name,language,status,category,components,rejected_reason&limit=100",
             self.graph_url,
             self.account()?
         );
-        let mut all = Vec::new();
-        for _ in 0..MOST_PAGES {
-            let page: Page = self
-                .exchange(self.http.get(&url))
-                .await?
-                .json()
-                .await
-                .map_err(transport)?;
-            all.extend(page.data.into_iter().map(TemplateRow::remote));
-            match page.paging.and_then(|p| p.next) {
-                None => return Ok(all),
-                Some(next) => url = self.same_host(next)?,
-            }
-        }
-        Err(SendError::Refused(format!(
-            "the template listing did not end within {MOST_PAGES} pages"
-        )))
+        let rows: Vec<TemplateRow> = self.listing(url, "template").await?;
+        Ok(rows.into_iter().map(TemplateRow::remote).collect())
     }
 
     /// Submits `template`, with named variables, to the business account
@@ -326,13 +359,24 @@ fn create_body(template: &NewTemplate) -> Value {
     })
 }
 
-/// A refusal in Meta's words: the message it writes for a person when it has
-/// one, else its technical one, else the start of the body.
-fn said(body: &str) -> String {
-    serde_json::from_str::<Refusal>(body)
-        .ok()
-        .and_then(|r| r.error.error_user_msg.or(r.error.message))
-        .unwrap_or_else(|| start_of(body))
+/// Meta's answer `body`, with `status`, told apart: [`SendError::Failed`]
+/// for a code in [`TRANSIENT`], else by its status; in Meta's words — the
+/// message it writes for a person when it has one, else its technical one,
+/// else the start of the body.
+fn refusal(status: StatusCode, body: &str) -> SendError {
+    let Ok(Refusal { error }) = serde_json::from_str::<Refusal>(body) else {
+        return plain(status, body);
+    };
+    let transient = error.code.is_some_and(|code| TRANSIENT.contains(&code));
+    let said = error
+        .error_user_msg
+        .or(error.message)
+        .unwrap_or_else(|| start_of(body));
+    if transient {
+        SendError::Failed(format!("HTTP {status}: {said}"))
+    } else {
+        refused(status, &said)
+    }
 }
 
 #[derive(Deserialize)]
@@ -342,15 +386,21 @@ struct Refusal {
 
 #[derive(Deserialize)]
 struct RefusalBody {
+    code: Option<i64>,
     message: Option<String>,
     error_user_msg: Option<String>,
 }
 
 #[derive(Deserialize)]
-struct Page {
-    #[serde(default)]
-    data: Vec<TemplateRow>,
+struct Page<T> {
+    #[serde(default = "Vec::new")]
+    data: Vec<T>,
     paging: Option<Paging>,
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -517,6 +567,26 @@ mod tests {
         let remote = row.remote();
         assert_eq!(remote.body, "b {{x}}");
         assert_eq!(remote.rejected_reason, None);
+    }
+
+    #[test]
+    fn a_rate_limit_or_meta_down_answered_with_a_4xx_is_transient() {
+        let limited = r#"{"error":{"message":"(#130429) Rate limit hit","code":130429}}"#;
+        let err = refusal(StatusCode::BAD_REQUEST, limited);
+        assert_eq!(
+            err,
+            SendError::Failed("HTTP 400 Bad Request: (#130429) Rate limit hit".into())
+        );
+        assert!(err.is_transient());
+        let unknown = r#"{"error":{"message":"Template name does not exist","code":132001}}"#;
+        assert!(matches!(
+            refusal(StatusCode::BAD_REQUEST, unknown),
+            SendError::Refused(_)
+        ));
+        assert!(matches!(
+            refusal(StatusCode::BAD_GATEWAY, "<html>"),
+            SendError::Failed(said) if said == "HTTP 502 Bad Gateway: <html>"
+        ));
     }
 
     #[tokio::test]

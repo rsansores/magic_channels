@@ -15,8 +15,9 @@ pub enum SendError {
     /// that never ends): asking again is refused again.
     #[error("refused: {0}")]
     Refused(String),
-    /// The provider answered that it failed (a 5xx) or is busy (a 429): the
-    /// message did not go, and asking again may well go through.
+    /// The provider answered that it failed (a 5xx) or is busy (a 429, or a
+    /// code of its own saying so): the message did not go, and asking again
+    /// may well go through.
     #[error("provider failed: {0}")]
     Failed(String),
     /// The provider did not answer in time.

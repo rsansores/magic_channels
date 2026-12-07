@@ -52,3 +52,11 @@ The signature scheme (`producer-signature: ts=<ms>;s=<URL-encoded base64
 HMAC-SHA256 of the body under the agent's authentication key>;s-algorithm=HmacSHA256`)
 is the reference's "Securing Webhooks" section and its sample code, which
 sign the raw body.
+
+### The settings check's answers
+
+| File | Source |
+| --- | --- |
+| `check_invalid_key.json` | captured from `POST /v1.1/email` and `/v1.1/whatsapp`, with an empty body and an invalid key, on both `api.zeptomail.com` and `cpaas.zoho.com`, 2026-12-07: the same body, with HTTP 401, from all four |
+| `check_missing_field.json` | assembled from ZeptoMail's [error codes](https://www.zoho.com/zeptomail/help/api/error-codes.html) (`TM_3201` / `GE_102`, a mandatory field missing), in the shape of the captured one; retrieved 2026-12-07. Not yet seen live with a valid key |
+| `check_sender_unverified.json` | the same page (`TM_4001` / `SM_111`, the sender's domain not verified), in the same shape. Whether Zoho checks the sender before the missing recipient is not known |
