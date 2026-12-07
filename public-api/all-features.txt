@@ -10,6 +10,8 @@ impl core::fmt::Debug for magic_channels::mattermost::Mattermost
 pub fn magic_channels::mattermost::Mattermost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl magic_channels::Chat for magic_channels::mattermost::Mattermost
 pub fn magic_channels::mattermost::Mattermost::post<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::mattermost::Mattermost
+pub fn magic_channels::mattermost::Mattermost::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 impl !core::marker::Freeze for magic_channels::mattermost::Mattermost
 impl core::marker::Send for magic_channels::mattermost::Mattermost
 impl core::marker::Sync for magic_channels::mattermost::Mattermost
@@ -71,6 +73,8 @@ impl core::clone::Clone for magic_channels::meta::MetaWhatsApp
 pub fn magic_channels::meta::MetaWhatsApp::clone(&self) -> Self
 impl core::fmt::Debug for magic_channels::meta::MetaWhatsApp
 pub fn magic_channels::meta::MetaWhatsApp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::SettingsCheck for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 impl magic_channels::TemplateCatalog for magic_channels::meta::MetaWhatsApp
 pub fn magic_channels::meta::MetaWhatsApp::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn magic_channels::meta::MetaWhatsApp::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
@@ -110,6 +114,8 @@ impl core::fmt::Debug for magic_channels::zoho::ZohoMail
 pub fn magic_channels::zoho::ZohoMail::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl magic_channels::Mailer for magic_channels::zoho::ZohoMail
 pub fn magic_channels::zoho::ZohoMail::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::zoho::ZohoMail
+pub fn magic_channels::zoho::ZohoMail::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 impl !core::marker::Freeze for magic_channels::zoho::ZohoMail
 impl core::marker::Send for magic_channels::zoho::ZohoMail
 impl core::marker::Sync for magic_channels::zoho::ZohoMail
@@ -169,6 +175,8 @@ impl core::clone::Clone for magic_channels::zoho::ZohoWhatsApp
 pub fn magic_channels::zoho::ZohoWhatsApp::clone(&self) -> Self
 impl core::fmt::Debug for magic_channels::zoho::ZohoWhatsApp
 pub fn magic_channels::zoho::ZohoWhatsApp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl magic_channels::SettingsCheck for magic_channels::zoho::ZohoWhatsApp
+pub fn magic_channels::zoho::ZohoWhatsApp::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 impl magic_channels::WhatsApp for magic_channels::zoho::ZohoWhatsApp
 pub fn magic_channels::zoho::ZohoWhatsApp::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 impl !core::marker::Freeze for magic_channels::zoho::ZohoWhatsApp
@@ -426,6 +434,8 @@ impl magic_channels::InboundWebhook for magic_channels::Disabled
 pub fn magic_channels::Disabled::parse_inbound(&self, &magic_channels::WebhookRequest<'_>) -> core::result::Result<alloc::vec::Vec<magic_channels::InboundMessage>, magic_channels::WebhookError>
 impl magic_channels::Mailer for magic_channels::Disabled
 pub fn magic_channels::Disabled::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::Disabled
+pub fn magic_channels::Disabled::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 impl magic_channels::TemplateCatalog for magic_channels::Disabled
 pub fn magic_channels::Disabled::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn magic_channels::Disabled::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
@@ -612,6 +622,18 @@ impl magic_channels::Mailer for magic_channels::Disabled
 pub fn magic_channels::Disabled::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 impl magic_channels::Mailer for magic_channels::zoho::ZohoMail
 pub fn magic_channels::zoho::ZohoMail::send<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 magic_channels::Message) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub trait magic_channels::SettingsCheck: core::marker::Send + core::marker::Sync
+pub fn magic_channels::SettingsCheck::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::Disabled
+pub fn magic_channels::Disabled::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::mattermost::Mattermost
+pub fn magic_channels::mattermost::Mattermost::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::meta::MetaWhatsApp
+pub fn magic_channels::meta::MetaWhatsApp::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::zoho::ZohoMail
+pub fn magic_channels::zoho::ZohoMail::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+impl magic_channels::SettingsCheck for magic_channels::zoho::ZohoWhatsApp
+pub fn magic_channels::zoho::ZohoWhatsApp::check<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<(), magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub trait magic_channels::TemplateCatalog: core::marker::Send + core::marker::Sync
 pub fn magic_channels::TemplateCatalog::create<'life0, 'async_trait>(&'life0 self, magic_channels::NewTemplate) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<magic_channels::RemoteTemplate, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn magic_channels::TemplateCatalog::list<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<alloc::vec::Vec<magic_channels::RemoteTemplate>, magic_channels::SendError>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait

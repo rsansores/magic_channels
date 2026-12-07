@@ -110,12 +110,64 @@ must keep a literal `{{` — relayed from somewhere else — goes in as a value:
 `NotConfigured`: what a channel is when it is switched off, so a message is
 refused and kept rather than lost.
 
+### Checking settings
+
+Every sender is a `SettingsCheck`: `check` asks the provider whether it
+takes the settings the sender was built with, and sends nothing — what an
+application does when a channel's settings are saved, rather than learning
+on the first message that a key was wrong.
+
+```rust
+use magic_channels::meta::MetaWhatsApp;
+use magic_channels::{SendError, SettingsCheck};
+
+/// Whether settings typed into a form may be saved: `Ok(true)` when Meta
+/// took them, `Ok(false)` when it refused them.
+async fn may_save(token: String, phone_number_id: String) -> Result<bool, SendError> {
+    let whatsapp = MetaWhatsApp::builder(token, phone_number_id)
+        .business_account("<business account id>")
+        .build()?;
+    match whatsapp.check().await {
+        Ok(()) => Ok(true),
+        // Meta refused the token, the number or the account.
+        Err(SendError::Refused(_)) => Ok(false),
+        // Meta could not say (failing, busy, silent, unreachable): the
+        // settings are neither right nor wrong yet. A check sends nothing,
+        // so asking again is safe.
+        Err(e) => Err(e),
+    }
+}
+```
+
+| Provider                  | What `check` asks                                             |
+| ------------------------- | ------------------------------------------------------------- |
+| `meta::MetaWhatsApp`      | the phone number; given a business account, the account's numbers, refusing a number not among them |
+| `zoho::ZohoMail`, `zoho::ZohoWhatsApp` | a request with a sender and no recipient, which nothing can send: Zoho checks the key before the request, so it refuses a key it does not know, and objects to the missing recipient for a key it takes. The key is checked; the sender only if Zoho checks it before the recipient |
+| `mattermost::Mattermost`  | the bot's own user                                            |
+| `Disabled`                | nothing: `NotConfigured`                                      |
+
+A channel held as `Arc<dyn WhatsApp>` is checked through the same value
+held as `Arc<dyn SettingsCheck>`: one provider, two views of it.
+
+```rust
+use magic_channels::meta::MetaWhatsApp;
+use magic_channels::{SendError, SettingsCheck, WhatsApp};
+use std::sync::Arc;
+
+fn channel(token: String, number: String) -> Result<(Arc<dyn WhatsApp>, Arc<dyn SettingsCheck>), SendError> {
+    let meta = Arc::new(MetaWhatsApp::builder(token, number).build()?);
+    Ok((meta.clone(), meta))
+}
+```
+
 ### Template catalogue
 
 Where the provider has an API for its templates — Meta's does — the
 `TemplateCatalog` lists them and submits new ones for approval.
-`RemoteTemplate::template` turns one into the `Template` a message sends
-with, the variables read from its body.
+Each `RemoteTemplate` carries the provider's `status` of it (Meta's
+`APPROVED`, `PENDING`, `REJECTED`…), so a caller can offer only the
+approved ones; `RemoteTemplate::template` turns one into the `Template` a
+message sends with, the variables read from its body.
 
 ### Errors
 
@@ -124,7 +176,7 @@ with, the variables read from its body.
 | `NotConfigured` | a key, a sender or a host is missing, or a key or a host cannot be used; or the channel is off | no |
 | `Invalid`       | the message cannot go as it is (a missing variable, a mail without a subject, content the channel does not carry) | no |
 | `Refused`       | the provider answered no (a 4xx other than 429), or with something not acted on (a redirect) | no |
-| `Failed`        | the provider failed or is busy (a 5xx, a 429)              | **yes**        |
+| `Failed`        | the provider failed or is busy (a 5xx, a 429, or a 4xx whose code says so, as Meta's rate limits do) | **yes** |
 | `Timeout`       | no answer in time — it may have been sent                  | no             |
 | `Unreachable`   | the provider could not be reached, or its answer read      | no             |
 
@@ -297,16 +349,20 @@ A provider the crate carries is a cargo feature and a module, as Zoho is:
    every send.
 4. **The trait,** sending through `http::exchange`, which turns a timeout,
    a broken connection and every status into the right `SendError`; a
-   provider whose refusals carry a message in their own shape passes a
-   reader for it (`meta.rs` does).
-5. **Tests:** the body it builds for each kind of message, in the module
-   (`zoho::tests`), and its request against a local server in
-   [`tests/providers.rs`](tests/providers.rs) — path, credentials, and what a
-   429 and a 4xx are.
-6. **CI:** the feature joins the matrix in
+   provider whose refusals carry a message or a code in their own shape
+   passes a reader for them (`meta.rs` does).
+5. **`SettingsCheck`,** the provider's settings asked about without sending
+   anything: the cheapest read its key may make, through `http::exchange`
+   (or `http::answer`, when an answer that is not a 2xx can still say the
+   key was taken, as Zoho's does).
+6. **Tests:** the body it builds for each kind of message, in the module
+   (`zoho::tests`), and its requests against a local server in
+   [`tests/providers.rs`](tests/providers.rs) — path, credentials, what a
+   429 and a 4xx are, and settings its check takes and refuses.
+7. **CI:** the feature joins the matrix in
    [`.github/workflows/ci.yml`](.github/workflows/ci.yml); the crate builds,
    lints and tests with it alone, with none, and with all.
-7. **An example** in `examples/`, with `required-features`, and a line in
+8. **An example** in `examples/`, with `required-features`, and a line in
    the table above.
 
 ## License

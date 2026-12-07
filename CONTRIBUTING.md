@@ -31,8 +31,9 @@ done
 
 The README's [Adding a provider](README.md#adding-a-provider) walks through
 one, with Zoho as the example. A provider is a feature, a module, a builder
-that takes everything it needs from the caller, tests of its bodies and of
-its requests against the local server, and a line in CI's `features` matrix.
+that takes everything it needs from the caller, a `SettingsCheck` that sends
+nothing, tests of its bodies and of its requests (its check's among them)
+against the local server, and a line in CI's `features` matrix.
 
 ## The public API
 

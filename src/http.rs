@@ -1,5 +1,6 @@
 use crate::SendError;
 use reqwest::header::HeaderValue;
+use reqwest::StatusCode;
 use std::fmt;
 use std::time::Duration;
 
@@ -75,22 +76,57 @@ pub(crate) fn client(timeout: Duration) -> Result<reqwest::Client, SendError> {
         .map_err(|e| SendError::NotConfigured(format!("the HTTP client: {e}")))
 }
 
-/// Sends `request`: `Ok` on a 2xx; otherwise the answer told apart, with
-/// what the provider said in it as `said` reads its body.
-pub(crate) async fn exchange(
-    request: reqwest::RequestBuilder,
-    said: fn(&str) -> String,
-) -> Result<reqwest::Response, SendError> {
+/// What a provider answered.
+pub(crate) enum Answer {
+    /// A 2xx.
+    Success(reqwest::Response),
+    /// Any other status, and the body it came with, or why it could not be
+    /// read.
+    Other(StatusCode, Result<String, SendError>),
+}
+
+/// Sends `request` and reads what came back, failing only when nothing did.
+pub(crate) async fn answer(request: reqwest::RequestBuilder) -> Result<Answer, SendError> {
     let response = request.send().await.map_err(transport)?;
     let status = response.status();
     if status.is_success() {
-        return Ok(response);
+        return Ok(Answer::Success(response));
     }
-    let body = response.text().await.unwrap_or_default();
-    Err(SendError::from_status(
-        status.as_u16(),
-        format!("HTTP {status}: {}", said(&body)),
+    Ok(Answer::Other(
+        status,
+        response.text().await.map_err(transport),
     ))
+}
+
+/// Sends `request`: `Ok` on a 2xx; otherwise the answer, told apart by
+/// `refusal` from its status and its body.
+pub(crate) async fn exchange(
+    request: reqwest::RequestBuilder,
+    refusal: fn(StatusCode, &str) -> SendError,
+) -> Result<reqwest::Response, SendError> {
+    match answer(request).await? {
+        Answer::Success(response) => Ok(response),
+        // A body that cannot be read leaves the status to tell it apart.
+        Answer::Other(status, body) => Err(refusal(status, &body.unwrap_or_default())),
+    }
+}
+
+/// A non-2xx answer told apart by its status ([`SendError::from_status`]),
+/// `said` being what the provider said in it.
+pub(crate) fn refused(status: StatusCode, said: &str) -> SendError {
+    SendError::from_status(status.as_u16(), answered(status, said))
+}
+
+/// What a provider answered with `status`, saying `said`, as every error
+/// tells it.
+pub(crate) fn answered(status: StatusCode, said: &str) -> String {
+    format!("HTTP {status}: {said}")
+}
+
+/// [`refused`], with the start of the body as what was said: the refusal of
+/// a provider whose answers have no shape the crate reads.
+pub(crate) fn plain(status: StatusCode, body: &str) -> SendError {
+    refused(status, &start_of(body))
 }
 
 /// What a failed HTTP exchange, or a failed read of its answer, is.
@@ -182,7 +218,7 @@ mod tests {
     async fn a_provider_silent_past_the_timeout_is_a_timeout_never_transient() {
         let url = silent_server().await;
         let http = client(Duration::from_millis(200)).unwrap();
-        let err = exchange(http.post(url), start_of)
+        let err = exchange(http.post(url), plain)
             .await
             .expect_err("timed out");
         assert_eq!(err, SendError::Timeout);
@@ -195,7 +231,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         drop(listener);
         let http = client(Duration::from_secs(2)).unwrap();
-        let err = exchange(http.post(format!("http://{addr}")), start_of)
+        let err = exchange(http.post(format!("http://{addr}")), plain)
             .await
             .expect_err("unreachable");
         assert!(matches!(err, SendError::Unreachable(_)), "{err:?}");

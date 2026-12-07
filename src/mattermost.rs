@@ -14,8 +14,8 @@
 //! # }
 //! ```
 
-use crate::http::{base_url, client, exchange, start_of, Secret};
-use crate::{Chat, Content, Message, SendError, DEFAULT_TIMEOUT};
+use crate::http::{base_url, client, exchange, plain, Secret};
+use crate::{Chat, Content, Message, SendError, SettingsCheck, DEFAULT_TIMEOUT};
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
 use serde_json::{json, Value};
@@ -79,7 +79,21 @@ impl Chat for Mattermost {
             .post(format!("{}/api/v4/posts", self.url))
             .header(AUTHORIZATION, self.authorization.clone())
             .json(&post_body(message)?);
-        exchange(request, start_of).await.map(drop)
+        exchange(request, plain).await.map(drop)
+    }
+}
+
+#[async_trait]
+impl SettingsCheck for Mattermost {
+    /// Reads the bot's own user with its token, `GET /api/v4/users/me`: a
+    /// token the server does not know is [`SendError::Refused`]. The channel
+    /// is each message's, so it is not checked.
+    async fn check(&self) -> Result<(), SendError> {
+        let request = self
+            .http
+            .get(format!("{}/api/v4/users/me", self.url))
+            .header(AUTHORIZATION, self.authorization.clone());
+        exchange(request, plain).await.map(drop)
     }
 }
 

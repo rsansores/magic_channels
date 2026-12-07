@@ -91,8 +91,113 @@ async fn read(socket: &mut TcpStream) -> Request {
 mod zoho {
     use super::*;
     use magic_channels::zoho::{ZohoMail, ZohoWhatsApp};
-    use magic_channels::{Body, Mailer, Message, SendError, Template, WhatsApp};
+    use magic_channels::{Body, Mailer, Message, SendError, SettingsCheck, Template, WhatsApp};
     use serde_json::json;
+
+    const MISSING_FIELD: &str = include_str!("fixtures/zoho/check_missing_field.json");
+    const INVALID_KEY: &str = include_str!("fixtures/zoho/check_invalid_key.json");
+    const UNVERIFIED: &str = include_str!("fixtures/zoho/check_sender_unverified.json");
+
+    fn mailer(url: String) -> ZohoMail {
+        ZohoMail::builder("k3y", "notices@example.com")
+            .url(url)
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_key_zoho_takes_is_answered_a_missing_field_and_nothing_goes() {
+        let (url, mut seen) = serve(&[(400, MISSING_FIELD)]).await;
+        let mailer = ZohoMail::builder("k3y", "notices@example.com")
+            .from_name("Notices")
+            .url(url)
+            .build()
+            .unwrap();
+        mailer.check().await.unwrap();
+        let request = seen.recv().await.unwrap();
+        assert_eq!(request.line, "POST /v1.1/email HTTP/1.1");
+        assert_eq!(request.header("authorization"), Some("Zoho-enczapikey k3y"));
+        assert_eq!(
+            request.body,
+            json!({ "from": { "address": "notices@example.com", "name": "Notices" } })
+        );
+
+        let (url, mut seen) = serve(&[(400, MISSING_FIELD)]).await;
+        let whatsapp = ZohoWhatsApp::builder("k3y", "+15550142")
+            .url(url)
+            .build()
+            .unwrap();
+        whatsapp.check().await.unwrap();
+        let request = seen.recv().await.unwrap();
+        assert_eq!(request.line, "POST /v1.1/whatsapp HTTP/1.1");
+        assert_eq!(request.body, json!({ "from": "+15550142" }));
+    }
+
+    /// Any objection past the key means Zoho took it, whichever field it
+    /// names first.
+    #[tokio::test]
+    async fn any_objection_of_zohos_past_the_key_takes_the_key() {
+        let invalid = r#"{"error":{"code":"TM_3004","message":"Invalid request"}}"#;
+        let (url, _seen) = serve(&[(422, invalid)]).await;
+        mailer(url).check().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_key_or_a_sender_zoho_denies_is_refused_in_its_words() {
+        for (status, answer, words) in [
+            (401, INVALID_KEY, "Invalid API Token found"),
+            (400, UNVERIFIED, "Sender address domain not verified"),
+        ] {
+            let (url, _seen) = serve(&[(status, answer)]).await;
+            let err = mailer(url).check().await.unwrap_err();
+            assert!(
+                matches!(&err, SendError::Refused(said) if said.contains(words)),
+                "{err:?}"
+            );
+            assert!(!err.is_transient());
+        }
+    }
+
+    /// A URL that is not Zoho's answers in no shape of Zoho's: no check
+    /// passes on it.
+    #[tokio::test]
+    async fn an_answer_not_in_zohos_shape_is_refused() {
+        let (url, _seen) = serve(&[(404, "<html>Not Found</html>")]).await;
+        let err = mailer(url).check().await.unwrap_err();
+        assert!(matches!(err, SendError::Refused(_)), "{err:?}");
+    }
+
+    /// Zoho's answer is the verdict: one that stalls before its body is
+    /// read is no answer, never a refusal.
+    #[tokio::test]
+    async fn an_objection_that_stalls_halfway_is_a_timeout_not_a_refusal() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read(&mut socket).await;
+            let head = "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n{\"error\":";
+            socket.write_all(head.as_bytes()).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let mailer = ZohoMail::builder("k3y", "notices@example.com")
+            .url(url)
+            .timeout(std::time::Duration::from_millis(300))
+            .build()
+            .unwrap();
+        assert_eq!(mailer.check().await.unwrap_err(), SendError::Timeout);
+    }
+
+    #[tokio::test]
+    async fn zoho_failing_during_a_check_is_transient_not_a_refusal() {
+        let (url, _seen) = serve(&[(503, MISSING_FIELD)]).await;
+        let whatsapp = ZohoWhatsApp::builder("k3y", "+15550142")
+            .url(url)
+            .build()
+            .unwrap();
+        let err = whatsapp.check().await.unwrap_err();
+        assert!(matches!(err, SendError::Failed(_)) && err.is_transient());
+    }
 
     #[tokio::test]
     async fn a_mail_is_posted_with_the_agent_key() {
@@ -131,7 +236,83 @@ mod zoho {
 mod meta {
     use super::*;
     use magic_channels::meta::MetaWhatsApp;
-    use magic_channels::{Message, NewTemplate, SendError, Template, TemplateCatalog, WhatsApp};
+    use magic_channels::{
+        Message, NewTemplate, SendError, SettingsCheck, Template, TemplateCatalog, WhatsApp,
+    };
+
+    fn sender(url: String, account: Option<&str>) -> MetaWhatsApp {
+        let builder = MetaWhatsApp::builder("t0ken", "1055").graph_url(url);
+        match account {
+            Some(account) => builder.business_account(account),
+            None => builder,
+        }
+        .build()
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_check_reads_the_phone_number_by_bearer() {
+        let (url, mut seen) = serve(&[(200, r#"{"id":"1055"}"#)]).await;
+        sender(url, None).check().await.unwrap();
+        let request = seen.recv().await.unwrap();
+        assert_eq!(request.line, "GET /1055?fields=id HTTP/1.1");
+        assert_eq!(request.header("authorization"), Some("Bearer t0ken"));
+    }
+
+    #[tokio::test]
+    async fn given_an_account_a_check_finds_the_number_among_its_numbers() {
+        let first =
+            r#"{"data":[{"id":"1001"}],"paging":{"next":"{url}/77/phone_numbers?after=x"}}"#;
+        let last = r#"{"data":[{"id":"1055"}]}"#;
+        let (url, mut seen) = serve(&[(200, first), (200, last)]).await;
+        sender(url, Some("77")).check().await.unwrap();
+        assert_eq!(
+            seen.recv().await.unwrap().line,
+            "GET /77/phone_numbers?fields=id&limit=100 HTTP/1.1"
+        );
+        let second = seen.recv().await.unwrap();
+        assert_eq!(second.line, "GET /77/phone_numbers?after=x HTTP/1.1");
+        assert_eq!(second.header("authorization"), Some("Bearer t0ken"));
+    }
+
+    #[tokio::test]
+    async fn a_number_not_the_accounts_is_refused() {
+        let (url, _seen) = serve(&[(200, r#"{"data":[{"id":"1001"}]}"#)]).await;
+        assert_eq!(
+            sender(url, Some("77")).check().await.unwrap_err(),
+            SendError::Refused(
+                "the phone number 1055 is not one of the business account 77's".into()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_token_meta_does_not_take_is_refused_a_meta_failing_is_transient() {
+        let expired = r#"{"error":{"message":"Error validating access token: Session has expired","type":"OAuthException","code":190}}"#;
+        let (url, _seen) = serve(&[(401, expired)]).await;
+        let err = sender(url, None).check().await.unwrap_err();
+        assert!(
+            matches!(&err, SendError::Refused(said) if said.contains("Session has expired")),
+            "{err:?}"
+        );
+
+        let foreign = r#"{"error":{"message":"Unsupported get request. Object with ID '77' does not exist, cannot be loaded due to missing permissions, or does not support this operation.","type":"GraphMethodException","code":100}}"#;
+        let (url, _seen) = serve(&[(400, foreign)]).await;
+        assert!(matches!(
+            sender(url, Some("77")).check().await.unwrap_err(),
+            SendError::Refused(_)
+        ));
+
+        let limited = r#"{"error":{"message":"(#80007) Rate limit issues","code":80007}}"#;
+        for (status, answer) in [(500, "{}"), (400, limited)] {
+            let (url, _seen) = serve(&[(status, answer)]).await;
+            let err = sender(url, None).check().await.unwrap_err();
+            assert!(
+                matches!(err, SendError::Failed(_)) && err.is_transient(),
+                "{err:?}"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn a_template_is_sent_from_the_phone_number_by_bearer() {
@@ -284,7 +465,19 @@ mod meta_paging {
 mod mattermost {
     use super::*;
     use magic_channels::mattermost::Mattermost;
-    use magic_channels::{Body, Chat, Message, SendError};
+    use magic_channels::{Body, Chat, Message, SendError, SettingsCheck};
+
+    #[tokio::test]
+    async fn a_check_reads_the_bot_itself_and_a_token_unknown_is_refused() {
+        let (url, mut seen) = serve(&[(200, r#"{"id":"bot"}"#), (401, "{}")]).await;
+        let chat = Mattermost::builder("b0t", url).build().unwrap();
+        chat.check().await.unwrap();
+        let request = seen.recv().await.unwrap();
+        assert_eq!(request.line, "GET /api/v4/users/me HTTP/1.1");
+        assert_eq!(request.header("authorization"), Some("Bearer b0t"));
+        let err = chat.check().await.unwrap_err();
+        assert!(matches!(err, SendError::Refused(_)), "{err:?}");
+    }
 
     #[tokio::test]
     async fn a_redirect_is_refused_not_followed() {

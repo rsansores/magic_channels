@@ -26,8 +26,10 @@ mod webhook;
 
 pub use webhook::{ZohoWebhook, ZohoWebhookBuilder, DEFAULT_TOLERANCE, SIGNATURE_HEADER};
 
-use crate::http::{base_url, client, exchange, required, start_of, Secret};
-use crate::{Content, Mailer, Message, SendError, Template, WhatsApp, DEFAULT_TIMEOUT};
+use crate::http::{answer, base_url, client, exchange, plain, required, Answer, Secret};
+use crate::{
+    Content, Mailer, Message, SendError, SettingsCheck, Template, WhatsApp, DEFAULT_TIMEOUT,
+};
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
 use serde_json::{json, Value};
@@ -39,6 +41,11 @@ use std::time::Duration;
 pub const DEFAULT_URL: &str = "https://cpaas.zoho.com";
 
 const SCHEME: &str = "Zoho-enczapikey";
+
+/// Zoho's code for a request it denies access to: a key it does not know
+/// (`SERR_157`), a sender whose domain the agent has not verified
+/// (`SM_111`), an account not yet approved (`SM_128`).
+const ACCESS_DENIED: &str = "TM_4001";
 
 /// The longest `client_reference` Zoho keeps.
 const MOST_REFERENCE: usize = 100;
@@ -118,6 +125,35 @@ impl Mailer for ZohoMail {
             &format!("{}/v1.1/email", self.url),
             &self.authorization,
             body,
+        )
+        .await
+    }
+}
+
+#[async_trait]
+impl SettingsCheck for ZohoMail {
+    /// Posts a mail with a sender and nothing else — no recipient, no
+    /// subject — where a mail goes, which Zoho cannot send. Zoho's sending
+    /// key has no read it may make, and Zoho checks the key before the
+    /// request, so its answer tells the key apart:
+    ///
+    /// - a 401 or a 403, or a 4xx denying access (`TM_4001`: the key, or the
+    ///   sender when Zoho checks it before the missing recipient), is
+    ///   [`SendError::Refused`];
+    /// - any other 4xx in Zoho's shape (`TM_3201`, a field missing, is the
+    ///   one expected) means Zoho took the key, and is `Ok`;
+    /// - a 4xx not in Zoho's shape is no answer of Zoho's — a URL that is not
+    ///   Zoho's — and is [`SendError::Refused`];
+    /// - a 5xx or a 429 is [`SendError::Failed`].
+    ///
+    /// The key is checked; the sender only if Zoho checks it before the
+    /// missing recipient.
+    async fn check(&self) -> Result<(), SendError> {
+        probe(
+            &self.http,
+            &format!("{}/v1.1/email", self.url),
+            &self.authorization,
+            json!({ "from": sender(&self.from, self.from_name.as_deref()) }),
         )
         .await
     }
@@ -204,6 +240,64 @@ impl WhatsApp for ZohoWhatsApp {
     }
 }
 
+#[async_trait]
+impl SettingsCheck for ZohoWhatsApp {
+    /// Posts a message with a sender and nothing else — no recipient, no
+    /// template — where a message goes, and reads Zoho's answer as
+    /// [`ZohoMail`'s check](ZohoMail::check) does. Nothing is sent.
+    async fn check(&self) -> Result<(), SendError> {
+        probe(
+            &self.http,
+            &format!("{}/v1.1/whatsapp", self.url),
+            &self.authorization,
+            json!({ "from": self.from }),
+        )
+        .await
+    }
+}
+
+/// Posts `body`, a request with no recipient, and reads Zoho's answer as
+/// [`ZohoMail::check`] says.
+async fn probe(
+    http: &reqwest::Client,
+    url: &str,
+    authorization: &HeaderValue,
+    body: Value,
+) -> Result<(), SendError> {
+    let request = http
+        .post(url)
+        .header(AUTHORIZATION, authorization.clone())
+        .json(&body);
+    match answer(request).await? {
+        Answer::Success(_) => Ok(()),
+        Answer::Other(status, body) => {
+            // The body is the verdict: one that cannot be read is no answer.
+            let body = body?;
+            let objection = status.is_client_error()
+                && !matches!(status.as_u16(), 401 | 403 | 429)
+                && objects_past_the_key(&body);
+            if objection {
+                Ok(())
+            } else {
+                Err(plain(status, &body))
+            }
+        }
+    }
+}
+
+/// Whether `body` is Zoho's objection to a request whose key it took: an
+/// error in Zoho's shape, `{"error":{"code":"TM_3201",…}}`, whose code is
+/// not [`ACCESS_DENIED`].
+fn objects_past_the_key(body: &str) -> bool {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|answer| {
+            let code = answer.pointer("/error/code")?.as_str()?;
+            Some(code != ACCESS_DENIED)
+        })
+        .unwrap_or(false)
+}
+
 async fn post(
     http: &reqwest::Client,
     url: &str,
@@ -214,7 +308,7 @@ async fn post(
         .post(url)
         .header(AUTHORIZATION, authorization.clone())
         .json(&body);
-    exchange(request, start_of).await.map(drop)
+    exchange(request, plain).await.map(drop)
 }
 
 fn mail_body(from: &str, from_name: Option<&str>, message: &Message) -> Result<Value, SendError> {
@@ -227,12 +321,8 @@ fn mail_body(from: &str, from_name: Option<&str>, message: &Message) -> Result<V
     let subject = body
         .subject
         .ok_or_else(|| SendError::Invalid("a mail needs a subject".into()))?;
-    let mut sender = json!({ "address": from });
-    if let Some(name) = from_name {
-        sender["name"] = json!(name);
-    }
     let mut mail = json!({
-        "from": sender,
+        "from": sender(from, from_name),
         "to": [{ "email_address": { "address": message.recipient()? } }],
         "subject": subject,
         "textbody": body.text,
@@ -244,6 +334,15 @@ fn mail_body(from: &str, from_name: Option<&str>, message: &Message) -> Result<V
         mail["client_reference"] = json!(reference);
     }
     Ok(mail)
+}
+
+/// The sender of a mail: its address, and its name when it has one.
+fn sender(from: &str, from_name: Option<&str>) -> Value {
+    let mut sender = json!({ "address": from });
+    if let Some(name) = from_name {
+        sender["name"] = json!(name);
+    }
+    sender
 }
 
 fn whatsapp_body(from: &str, template: &Template, message: &Message) -> Result<Value, SendError> {
@@ -404,6 +503,20 @@ mod tests {
             mail_body("a@example.com", None, &template),
             Err(SendError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn only_an_error_in_zohos_shape_other_than_access_denied_objects_past_the_key() {
+        assert!(objects_past_the_key(
+            r#"{"error":{"code":"TM_3201","details":[]}}"#
+        ));
+        assert!(!objects_past_the_key(
+            r#"{"error":{"code":"TM_4001","details":[]}}"#
+        ));
+        assert!(!objects_past_the_key(
+            r#"{"error":{"details":[{"code":"TM_3201"}]}}"#
+        ));
+        assert!(!objects_past_the_key("<html>Not Found</html>"));
     }
 
     #[test]
