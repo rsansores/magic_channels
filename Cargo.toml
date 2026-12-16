@@ -21,7 +21,7 @@ hmac = { version = "0.12", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
-sha2 = { version = "0.10", optional = true }
+sha2 = { version = "0.11", optional = true }
 subtle = { version = "2", optional = true }
 thiserror = "2"
 
@@ -39,7 +39,7 @@ mattermost = ["dep:reqwest", "dep:serde_json"]
 base64 = "0.22"
 hmac = "0.12"
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 
 [[example]]
