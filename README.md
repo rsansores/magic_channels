@@ -184,7 +184,8 @@ A `Refused` carries a `Refusal`: what the provider said (`said`), and what
 it refused (`kind`) where the provider tells — `KeyUnknown`,
 `SenderNotVerified`, `AccountNotApproved`, or `Other` — so an application
 can word the refusal for a person instead of showing the provider's text.
-Zoho tells all three; Meta's and Mattermost's refusals are `Other`.
+Zoho tells all three; Meta tells a token it does not take (`KeyUnknown`),
+the rest of its refusals are `Other`; Mattermost's are all `Other`.
 
 ```rust
 use magic_channels::{RefusalKind, SendError};
@@ -333,8 +334,8 @@ The rules every provider keeps, so a caller can swap one for another:
 1. **Classify every failure the same way.** `SendError::from_status` turns
    an answer that is not a 2xx into `Failed` (a 5xx, a 429: the message did
    not go) or `Refused` (of `RefusalKind::Other`; `SendError::refused`
-   names a kind the provider's answer tells). A timeout is `Timeout`, never `Failed`: the message
-   may be out.
+   names a kind the provider's answer tells). A timeout is `Timeout`,
+   never `Failed`: the message may be out.
 2. **Bound every request** with a timeout the caller can set
    (`DEFAULT_TIMEOUT` unless told).
 3. **Refuse what it cannot carry before sending:** `Invalid` for content the

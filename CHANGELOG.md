@@ -19,8 +19,13 @@ differently: what was refused is refused, what was transient is transient.
 - `zoho`: a refusal names its kind from the code in Zoho's details —
   `SERR_157` a key Zoho does not know, `SM_111` a sender the agent has not
   verified, `SM_128` an account not approved yet — on a send and on a
-  check. A sender Zoho has not verified is refused only by a send.
-- `meta` and `mattermost` refusals are `Other`.
+  check. A send always checks the sender; a check refuses it only when
+  Zoho checks it before the missing recipient, which is not known. Its
+  `said` is Zoho's own words, each detail's message and code
+  (`Sender address not verified (SM_111)`), no longer the start of its JSON.
+- `meta`: a token Meta does not take (code `190`: unknown, expired or
+  revoked) is `KeyUnknown`; any other refusal is `Other`.
+- `mattermost` refusals are `Other`.
 
 ## 0.3.0 — 2026-12-07
 

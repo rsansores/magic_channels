@@ -104,7 +104,7 @@ impl SendError {
         if (500..=599).contains(&status) || status == 429 {
             SendError::Failed(said.into())
         } else {
-            SendError::Refused(Refusal::other(said))
+            SendError::refused(RefusalKind::Other, said)
         }
     }
 

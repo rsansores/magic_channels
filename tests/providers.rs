@@ -92,7 +92,7 @@ mod zoho {
     use super::*;
     use magic_channels::zoho::{ZohoMail, ZohoWhatsApp};
     use magic_channels::{
-        Body, Mailer, Message, RefusalKind, SendError, SettingsCheck, Template, WhatsApp,
+        Body, Mailer, Message, Refusal, RefusalKind, SendError, SettingsCheck, Template, WhatsApp,
     };
     use serde_json::json;
 
@@ -171,19 +171,27 @@ mod zoho {
         }
     }
 
-    /// The sender is checked only by a send: a sender Zoho has not verified
-    /// for the key's agent, or an account it has not approved, refuses the
-    /// mail, and the refusal says which.
+    /// A send always checks the sender: a sender Zoho has not verified for
+    /// the key's agent, or an account it has not approved, refuses the mail,
+    /// and the refusal says which, in Zoho's words.
     #[tokio::test]
     async fn a_mail_zoho_refuses_says_what_it_refused() {
-        for (answer, kind) in [
-            (SEND_UNVERIFIED, RefusalKind::SenderNotVerified),
-            (SEND_UNAPPROVED, RefusalKind::AccountNotApproved),
+        for (answer, kind, said) in [
+            (
+                SEND_UNVERIFIED,
+                RefusalKind::SenderNotVerified,
+                "HTTP 401 Unauthorized: Sender address not verified (SM_111)",
+            ),
+            (
+                SEND_UNAPPROVED,
+                RefusalKind::AccountNotApproved,
+                "HTTP 401 Unauthorized: Account not yet approved (SM_128)",
+            ),
         ] {
             let (url, _seen) = serve(&[(401, answer)]).await;
             let mail = Message::new("ana@example.com", Body::text("Hi").subject("Hi"));
             let err = mailer(url).send(&mail).await.unwrap_err();
-            assert_eq!(err.refusal().map(|r| r.kind), Some(kind), "{err:?}");
+            assert_eq!(err.refusal(), Some(&Refusal::new(kind, said)), "{err:?}");
             assert!(!err.is_transient());
         }
     }
@@ -267,8 +275,8 @@ mod meta {
     use super::*;
     use magic_channels::meta::MetaWhatsApp;
     use magic_channels::{
-        Message, NewTemplate, Refusal, SendError, SettingsCheck, Template, TemplateCatalog,
-        WhatsApp,
+        Message, NewTemplate, Refusal, RefusalKind, SendError, SettingsCheck, Template,
+        TemplateCatalog, WhatsApp,
     };
 
     fn sender(url: String, account: Option<&str>) -> MetaWhatsApp {
@@ -326,6 +334,7 @@ mod meta {
             matches!(&err, SendError::Refused(refusal) if refusal.said.contains("Session has expired")),
             "{err:?}"
         );
+        assert_eq!(err.refusal().map(|r| r.kind), Some(RefusalKind::KeyUnknown));
 
         let foreign = r#"{"error":{"message":"Unsupported get request. Object with ID '77' does not exist, cannot be loaded due to missing permissions, or does not support this operation.","type":"GraphMethodException","code":100}}"#;
         let (url, _seen) = serve(&[(400, foreign)]).await;
