@@ -91,12 +91,16 @@ async fn read(socket: &mut TcpStream) -> Request {
 mod zoho {
     use super::*;
     use magic_channels::zoho::{ZohoMail, ZohoWhatsApp};
-    use magic_channels::{Body, Mailer, Message, SendError, SettingsCheck, Template, WhatsApp};
+    use magic_channels::{
+        Body, Mailer, Message, Refusal, RefusalKind, SendError, SettingsCheck, Template, WhatsApp,
+    };
     use serde_json::json;
 
     const MISSING_FIELD: &str = include_str!("fixtures/zoho/check_missing_field.json");
     const INVALID_KEY: &str = include_str!("fixtures/zoho/check_invalid_key.json");
     const UNVERIFIED: &str = include_str!("fixtures/zoho/check_sender_unverified.json");
+    const SEND_UNVERIFIED: &str = include_str!("fixtures/zoho/send_sender_unverified.json");
+    const SEND_UNAPPROVED: &str = include_str!("fixtures/zoho/send_account_unapproved.json");
 
     fn mailer(url: String) -> ZohoMail {
         ZohoMail::builder("k3y", "notices@example.com")
@@ -144,16 +148,50 @@ mod zoho {
 
     #[tokio::test]
     async fn a_key_or_a_sender_zoho_denies_is_refused_in_its_words() {
-        for (status, answer, words) in [
-            (401, INVALID_KEY, "Invalid API Token found"),
-            (400, UNVERIFIED, "Sender address domain not verified"),
+        for (status, answer, words, kind) in [
+            (
+                401,
+                INVALID_KEY,
+                "Invalid API Token found",
+                RefusalKind::KeyUnknown,
+            ),
+            (
+                400,
+                UNVERIFIED,
+                "Sender address domain not verified",
+                RefusalKind::SenderNotVerified,
+            ),
         ] {
             let (url, _seen) = serve(&[(status, answer)]).await;
             let err = mailer(url).check().await.unwrap_err();
-            assert!(
-                matches!(&err, SendError::Refused(said) if said.contains(words)),
-                "{err:?}"
-            );
+            let refusal = err.refusal().expect("refused");
+            assert!(refusal.said.contains(words), "{err:?}");
+            assert_eq!(refusal.kind, kind);
+            assert!(!err.is_transient());
+        }
+    }
+
+    /// A send always checks the sender: a sender Zoho has not verified for
+    /// the key's agent, or an account it has not approved, refuses the mail,
+    /// and the refusal says which, in Zoho's words.
+    #[tokio::test]
+    async fn a_mail_zoho_refuses_says_what_it_refused() {
+        for (answer, kind, said) in [
+            (
+                SEND_UNVERIFIED,
+                RefusalKind::SenderNotVerified,
+                "HTTP 401 Unauthorized: Sender address not verified (SM_111)",
+            ),
+            (
+                SEND_UNAPPROVED,
+                RefusalKind::AccountNotApproved,
+                "HTTP 401 Unauthorized: Account not yet approved (SM_128)",
+            ),
+        ] {
+            let (url, _seen) = serve(&[(401, answer)]).await;
+            let mail = Message::new("ana@example.com", Body::text("Hi").subject("Hi"));
+            let err = mailer(url).send(&mail).await.unwrap_err();
+            assert_eq!(err.refusal(), Some(&Refusal::new(kind, said)), "{err:?}");
             assert!(!err.is_transient());
         }
     }
@@ -237,7 +275,8 @@ mod meta {
     use super::*;
     use magic_channels::meta::MetaWhatsApp;
     use magic_channels::{
-        Message, NewTemplate, SendError, SettingsCheck, Template, TemplateCatalog, WhatsApp,
+        Message, NewTemplate, Refusal, RefusalKind, SendError, SettingsCheck, Template,
+        TemplateCatalog, WhatsApp,
     };
 
     fn sender(url: String, account: Option<&str>) -> MetaWhatsApp {
@@ -280,9 +319,9 @@ mod meta {
         let (url, _seen) = serve(&[(200, r#"{"data":[{"id":"1001"}]}"#)]).await;
         assert_eq!(
             sender(url, Some("77")).check().await.unwrap_err(),
-            SendError::Refused(
-                "the phone number 1055 is not one of the business account 77's".into()
-            )
+            SendError::Refused(Refusal::other(
+                "the phone number 1055 is not one of the business account 77's"
+            ))
         );
     }
 
@@ -292,9 +331,10 @@ mod meta {
         let (url, _seen) = serve(&[(401, expired)]).await;
         let err = sender(url, None).check().await.unwrap_err();
         assert!(
-            matches!(&err, SendError::Refused(said) if said.contains("Session has expired")),
+            matches!(&err, SendError::Refused(refusal) if refusal.said.contains("Session has expired")),
             "{err:?}"
         );
+        assert_eq!(err.refusal().map(|r| r.kind), Some(RefusalKind::KeyUnknown));
 
         let foreign = r#"{"error":{"message":"Unsupported get request. Object with ID '77' does not exist, cannot be loaded due to missing permissions, or does not support this operation.","type":"GraphMethodException","code":100}}"#;
         let (url, _seen) = serve(&[(400, foreign)]).await;
@@ -341,7 +381,7 @@ mod meta {
         let err = whatsapp.send(&message).await.unwrap_err();
         assert_eq!(
             err,
-            SendError::Refused("HTTP 400 Bad Request: No such template".into())
+            SendError::Refused(Refusal::other("HTTP 400 Bad Request: No such template"))
         );
         assert!(!err.is_transient());
     }
@@ -387,7 +427,7 @@ mod meta {
 mod meta_paging {
     use super::*;
     use magic_channels::meta::MetaWhatsApp;
-    use magic_channels::{SendError, TemplateCatalog};
+    use magic_channels::{Refusal, SendError, TemplateCatalog};
 
     const PAGE: &str = r#"{"data":[{"id":"1","name":"a","language":"en_US","status":"APPROVED"}],"paging":{"next":"{url}/77/message_templates?after=x"}}"#;
     const LAST: &str = r#"{"data":[{"id":"2","name":"b","language":"en_US","status":"APPROVED"}]}"#;
@@ -456,7 +496,9 @@ mod meta_paging {
         let err = catalog(url).list().await.unwrap_err();
         assert_eq!(
             err,
-            SendError::Refused("the template listing did not end within 100 pages".into())
+            SendError::Refused(Refusal::other(
+                "the template listing did not end within 100 pages"
+            ))
         );
     }
 }

@@ -90,7 +90,7 @@ pub mod zoho;
 
 pub use async_trait::async_trait;
 pub use catalog::{Category, NewTemplate, RemoteTemplate, TemplateCatalog};
-pub use error::SendError;
+pub use error::{Refusal, RefusalKind, SendError};
 pub use message::{render, variables_of, Body, Content, Message, Template, Variables};
 pub use webhook::{
     Attachment, AttachmentKind, DeliveryStatus, DeliveryUpdate, DeliveryWebhook, InboundMessage,
@@ -134,8 +134,8 @@ pub trait Chat: Send + Sync {
 /// - `Ok(())`: the provider took the settings.
 /// - [`SendError::Refused`]: the provider refused them — a key it does not
 ///   know or that may not read what the check reads, a sender or an
-///   account not the key's, where the provider tells. Each provider's
-///   `check` says what it asks.
+///   account not the key's, where the provider tells, and its
+///   [`RefusalKind`] says which. Each provider's `check` says what it asks.
 /// - [`SendError::Failed`] (a 5xx, a 429, or a code of the provider's
 ///   saying it is busy), [`SendError::Timeout`],
 ///   [`SendError::Unreachable`]: the provider could not say; the settings

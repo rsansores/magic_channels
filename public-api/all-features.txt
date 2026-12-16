@@ -293,16 +293,41 @@ impl core::marker::Unpin for magic_channels::DeliveryStatus
 impl core::marker::UnsafeUnpin for magic_channels::DeliveryStatus
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::DeliveryStatus
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::DeliveryStatus
+#[non_exhaustive] pub enum magic_channels::RefusalKind
+pub magic_channels::RefusalKind::AccountNotApproved
+pub magic_channels::RefusalKind::KeyUnknown
+pub magic_channels::RefusalKind::Other
+pub magic_channels::RefusalKind::SenderNotVerified
+impl core::clone::Clone for magic_channels::RefusalKind
+pub fn magic_channels::RefusalKind::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::RefusalKind
+impl core::cmp::PartialEq for magic_channels::RefusalKind
+pub fn magic_channels::RefusalKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::RefusalKind
+pub fn magic_channels::RefusalKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for magic_channels::RefusalKind
+pub fn magic_channels::RefusalKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for magic_channels::RefusalKind
+impl core::marker::StructuralPartialEq for magic_channels::RefusalKind
+impl core::marker::Freeze for magic_channels::RefusalKind
+impl core::marker::Send for magic_channels::RefusalKind
+impl core::marker::Sync for magic_channels::RefusalKind
+impl core::marker::Unpin for magic_channels::RefusalKind
+impl core::marker::UnsafeUnpin for magic_channels::RefusalKind
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::RefusalKind
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::RefusalKind
 #[non_exhaustive] pub enum magic_channels::SendError
 pub magic_channels::SendError::Failed(alloc::string::String)
 pub magic_channels::SendError::Invalid(alloc::string::String)
 pub magic_channels::SendError::NotConfigured(alloc::string::String)
-pub magic_channels::SendError::Refused(alloc::string::String)
+pub magic_channels::SendError::Refused(magic_channels::Refusal)
 pub magic_channels::SendError::Timeout
 pub magic_channels::SendError::Unreachable(alloc::string::String)
 impl magic_channels::SendError
 pub fn magic_channels::SendError::from_status(u16, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn magic_channels::SendError::is_transient(&self) -> bool
+pub fn magic_channels::SendError::refusal(&self) -> core::option::Option<&magic_channels::Refusal>
+pub fn magic_channels::SendError::refused(magic_channels::RefusalKind, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for magic_channels::SendError
 pub fn magic_channels::SendError::clone(&self) -> Self
 impl core::cmp::Eq for magic_channels::SendError
@@ -527,6 +552,29 @@ impl core::marker::Unpin for magic_channels::NewTemplate
 impl core::marker::UnsafeUnpin for magic_channels::NewTemplate
 impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::NewTemplate
 impl core::panic::unwind_safe::UnwindSafe for magic_channels::NewTemplate
+#[non_exhaustive] pub struct magic_channels::Refusal
+pub magic_channels::Refusal::kind: magic_channels::RefusalKind
+pub magic_channels::Refusal::said: alloc::string::String
+impl magic_channels::Refusal
+pub fn magic_channels::Refusal::new(magic_channels::RefusalKind, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn magic_channels::Refusal::other(impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for magic_channels::Refusal
+pub fn magic_channels::Refusal::clone(&self) -> Self
+impl core::cmp::Eq for magic_channels::Refusal
+impl core::cmp::PartialEq for magic_channels::Refusal
+pub fn magic_channels::Refusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for magic_channels::Refusal
+pub fn magic_channels::Refusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for magic_channels::Refusal
+pub fn magic_channels::Refusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for magic_channels::Refusal
+impl core::marker::Freeze for magic_channels::Refusal
+impl core::marker::Send for magic_channels::Refusal
+impl core::marker::Sync for magic_channels::Refusal
+impl core::marker::Unpin for magic_channels::Refusal
+impl core::marker::UnsafeUnpin for magic_channels::Refusal
+impl core::panic::unwind_safe::RefUnwindSafe for magic_channels::Refusal
+impl core::panic::unwind_safe::UnwindSafe for magic_channels::Refusal
 pub struct magic_channels::RemoteTemplate
 pub magic_channels::RemoteTemplate::body: alloc::string::String
 pub magic_channels::RemoteTemplate::category: core::option::Option<alloc::string::String>

@@ -3,6 +3,10 @@
 //! bearer-authorised. The app's webhook, read by [`MetaWebhook`], tells how
 //! messages fared and brings the ones people send in.
 //!
+//! A refusal whose error code is `190`, a token Meta does not know or that
+//! expired, is [`RefusalKind::KeyUnknown`]; any other is
+//! [`RefusalKind::Other`].
+//!
 //! ```no_run
 //! use magic_channels::meta::MetaWhatsApp;
 //! use magic_channels::{Message, Template, WhatsApp};
@@ -24,11 +28,11 @@ mod webhook;
 pub use webhook::{MetaWebhook, MetaWebhookBuilder, SIGNATURE_HEADER};
 
 use crate::http::{
-    answered, base_url, client, exchange, plain, refused, required, start_of, transport, Secret,
+    answered, base_url, client, exchange, plain, refused_as, required, start_of, transport, Secret,
 };
 use crate::{
-    Category, Content, Message, NewTemplate, RemoteTemplate, SendError, SettingsCheck, Template,
-    TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
+    Category, Content, Message, NewTemplate, RefusalKind, RemoteTemplate, SendError, SettingsCheck,
+    Template, TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
 };
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
@@ -53,6 +57,10 @@ const MOST_PAGES: usize = 100;
 /// answered with a 4xx, they are [`SendError::Failed`] like a 5xx or a 429.
 /// From the Cloud API's error codes, retrieved 2026-12-07.
 const TRANSIENT: [i64; 7] = [2, 4, 80007, 130429, 131016, 131056, 133004];
+
+/// Meta's code for an access token it does not take: unknown, expired or
+/// revoked (`OAuthException`).
+const TOKEN_REFUSED: i64 = 190;
 
 /// The longest `biz_opaque_callback_data` Meta keeps.
 const MOST_REFERENCE: usize = 512;
@@ -145,9 +153,10 @@ impl MetaWhatsApp {
         let origin = |url: &str| reqwest::Url::parse(url).map(|u| u.origin()).ok();
         match (origin(&next), origin(&self.graph_url)) {
             (Some(theirs), Some(ours)) if theirs == ours => Ok(next),
-            _ => Err(SendError::Refused(format!(
-                "Meta pointed the next page of the {what} listing away from the Graph API"
-            ))),
+            _ => Err(SendError::refused(
+                RefusalKind::Other,
+                format!("Meta pointed the next page of the {what} listing away from the Graph API"),
+            )),
         }
     }
 
@@ -174,9 +183,10 @@ impl MetaWhatsApp {
                 Some(next) => url = self.same_host(next, what)?,
             }
         }
-        Err(SendError::Refused(format!(
-            "the {what} listing did not end within {MOST_PAGES} pages"
-        )))
+        Err(SendError::refused(
+            RefusalKind::Other,
+            format!("the {what} listing did not end within {MOST_PAGES} pages"),
+        ))
     }
 
     async fn exchange(
@@ -229,10 +239,13 @@ impl SettingsCheck for MetaWhatsApp {
         if numbers.iter().any(|n| n.id == self.phone_number_id) {
             Ok(())
         } else {
-            Err(SendError::Refused(format!(
-                "the phone number {} is not one of the business account {account}'s",
-                self.phone_number_id
-            )))
+            Err(SendError::refused(
+                RefusalKind::Other,
+                format!(
+                    "the phone number {} is not one of the business account {account}'s",
+                    self.phone_number_id
+                ),
+            ))
         }
     }
 }
@@ -364,7 +377,7 @@ fn create_body(template: &NewTemplate) -> Value {
 /// message it writes for a person when it has one, else its technical one,
 /// else the start of the body.
 fn refusal(status: StatusCode, body: &str) -> SendError {
-    let Ok(Refusal { error }) = serde_json::from_str::<Refusal>(body) else {
+    let Ok(ErrorAnswer { error }) = serde_json::from_str::<ErrorAnswer>(body) else {
         return plain(status, body);
     };
     let transient = error.code.is_some_and(|code| TRANSIENT.contains(&code));
@@ -375,12 +388,21 @@ fn refusal(status: StatusCode, body: &str) -> SendError {
     if transient {
         SendError::Failed(answered(status, &said))
     } else {
-        refused(status, &said)
+        refused_as(status, kind_of(error.code), &said)
+    }
+}
+
+/// What Meta refused, read from its error's code: [`TOKEN_REFUSED`] a token
+/// it does not know or that expired.
+fn kind_of(code: Option<i64>) -> RefusalKind {
+    match code {
+        Some(TOKEN_REFUSED) => RefusalKind::KeyUnknown,
+        _ => RefusalKind::Other,
     }
 }
 
 #[derive(Deserialize)]
-struct Refusal {
+struct ErrorAnswer {
     error: RefusalBody,
 }
 

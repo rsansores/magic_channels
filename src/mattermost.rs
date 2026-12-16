@@ -1,6 +1,9 @@
 //! Mattermost: a post in a channel, by a bot's access token, at
 //! `POST {url}/api/v4/posts`.
 //!
+//! Mattermost does not say what it refused: every refusal is
+//! [`RefusalKind::Other`](crate::RefusalKind::Other).
+//!
 //! ```no_run
 //! use magic_channels::mattermost::Mattermost;
 //! use magic_channels::{Body, Chat, Message};

@@ -1,4 +1,4 @@
-use crate::SendError;
+use crate::{RefusalKind, SendError};
 use reqwest::header::HeaderValue;
 use reqwest::StatusCode;
 use std::fmt;
@@ -114,7 +114,16 @@ pub(crate) async fn exchange(
 /// A non-2xx answer told apart by its status ([`SendError::from_status`]),
 /// `said` being what the provider said in it.
 pub(crate) fn refused(status: StatusCode, said: &str) -> SendError {
-    SendError::from_status(status.as_u16(), answered(status, said))
+    refused_as(status, RefusalKind::Other, said)
+}
+
+/// [`refused`], a refusal being of `kind`: what the provider's answer says
+/// it refused.
+pub(crate) fn refused_as(status: StatusCode, kind: RefusalKind, said: &str) -> SendError {
+    match SendError::from_status(status.as_u16(), answered(status, said)) {
+        SendError::Refused(refusal) => SendError::refused(kind, refusal.said),
+        other => other,
+    }
 }
 
 /// What a provider answered with `status`, saying `said`, as every error
