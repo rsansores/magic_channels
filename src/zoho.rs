@@ -4,6 +4,13 @@
 //! host per channel. How they fared comes back through the agent's webhook,
 //! read by [`ZohoWebhook`].
 //!
+//! A refusal says its [`RefusalKind`] from the code in Zoho's details:
+//! `SERR_157` a key Zoho does not know ([`RefusalKind::KeyUnknown`]),
+//! `SM_111` a sender whose domain the agent has not verified
+//! ([`RefusalKind::SenderNotVerified`]), `SM_128` an account Zoho has not
+//! approved yet ([`RefusalKind::AccountNotApproved`]); any other is
+//! [`RefusalKind::Other`].
+//!
 //! ```no_run
 //! use magic_channels::zoho::ZohoMail;
 //! use magic_channels::{Body, Mailer, Message};
@@ -28,10 +35,12 @@ pub use webhook::{ZohoWebhook, ZohoWebhookBuilder, DEFAULT_TOLERANCE, SIGNATURE_
 
 use crate::http::{answer, base_url, client, exchange, plain, required, Answer, Secret};
 use crate::{
-    Content, Mailer, Message, SendError, SettingsCheck, Template, WhatsApp, DEFAULT_TIMEOUT,
+    Content, Mailer, Message, RefusalKind, SendError, SettingsCheck, Template, WhatsApp,
+    DEFAULT_TIMEOUT,
 };
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
+use reqwest::StatusCode;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -279,7 +288,7 @@ async fn probe(
             if objection {
                 Ok(())
             } else {
-                Err(plain(status, &body))
+                Err(refusal(status, &body))
             }
         }
     }
@@ -308,7 +317,34 @@ async fn post(
         .post(url)
         .header(AUTHORIZATION, authorization.clone())
         .json(&body);
-    exchange(request, plain).await.map(drop)
+    exchange(request, refusal).await.map(drop)
+}
+
+/// Zoho's non-2xx answer told apart as every provider's is ([`plain`]), a
+/// refusal of the kind its details' code says.
+fn refusal(status: StatusCode, body: &str) -> SendError {
+    match plain(status, body) {
+        SendError::Refused(refused) => SendError::refused(kind_of(body), refused.said),
+        other => other,
+    }
+}
+
+/// What Zoho refused, read from the codes of its answer's details,
+/// `{"error":{"code":"TM_4001","details":[{"code":"SM_111",…}]}}`.
+fn kind_of(body: &str) -> RefusalKind {
+    let answer = serde_json::from_str::<Value>(body).unwrap_or(Value::Null);
+    let details = answer.pointer("/error/details").and_then(Value::as_array);
+    details
+        .into_iter()
+        .flatten()
+        .filter_map(|detail| detail.get("code")?.as_str())
+        .find_map(|code| match code {
+            "SERR_157" => Some(RefusalKind::KeyUnknown),
+            "SM_111" => Some(RefusalKind::SenderNotVerified),
+            "SM_128" => Some(RefusalKind::AccountNotApproved),
+            _ => None,
+        })
+        .unwrap_or(RefusalKind::Other)
 }
 
 fn mail_body(from: &str, from_name: Option<&str>, message: &Message) -> Result<Value, SendError> {
@@ -517,6 +553,29 @@ mod tests {
             r#"{"error":{"details":[{"code":"TM_3201"}]}}"#
         ));
         assert!(!objects_past_the_key("<html>Not Found</html>"));
+    }
+
+    #[test]
+    fn a_refusal_says_the_kind_its_details_code_names() {
+        let denied = |code: &str| {
+            format!(r#"{{"error":{{"code":"TM_4001","details":[{{"code":"{code}"}}]}}}}"#)
+        };
+        for (code, kind) in [
+            ("SERR_157", RefusalKind::KeyUnknown),
+            ("SM_111", RefusalKind::SenderNotVerified),
+            ("SM_128", RefusalKind::AccountNotApproved),
+            ("SM_999", RefusalKind::Other),
+        ] {
+            let err = refusal(StatusCode::UNAUTHORIZED, &denied(code));
+            assert_eq!(err.refusal().map(|r| r.kind), Some(kind), "{code}");
+            assert!(err.to_string().contains(code), "{err}");
+        }
+        let unshaped = refusal(StatusCode::NOT_FOUND, "<html>Not Found</html>");
+        assert_eq!(unshaped.refusal().map(|r| r.kind), Some(RefusalKind::Other));
+        assert!(matches!(
+            refusal(StatusCode::SERVICE_UNAVAILABLE, &denied("SM_111")),
+            SendError::Failed(_)
+        ));
     }
 
     #[test]

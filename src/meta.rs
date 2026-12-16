@@ -27,8 +27,8 @@ use crate::http::{
     answered, base_url, client, exchange, plain, refused, required, start_of, transport, Secret,
 };
 use crate::{
-    Category, Content, Message, NewTemplate, RemoteTemplate, SendError, SettingsCheck, Template,
-    TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
+    Category, Content, Message, NewTemplate, Refusal, RemoteTemplate, SendError, SettingsCheck,
+    Template, TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
 };
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
@@ -145,9 +145,9 @@ impl MetaWhatsApp {
         let origin = |url: &str| reqwest::Url::parse(url).map(|u| u.origin()).ok();
         match (origin(&next), origin(&self.graph_url)) {
             (Some(theirs), Some(ours)) if theirs == ours => Ok(next),
-            _ => Err(SendError::Refused(format!(
+            _ => Err(SendError::Refused(Refusal::other(format!(
                 "Meta pointed the next page of the {what} listing away from the Graph API"
-            ))),
+            )))),
         }
     }
 
@@ -174,9 +174,9 @@ impl MetaWhatsApp {
                 Some(next) => url = self.same_host(next, what)?,
             }
         }
-        Err(SendError::Refused(format!(
+        Err(SendError::Refused(Refusal::other(format!(
             "the {what} listing did not end within {MOST_PAGES} pages"
-        )))
+        ))))
     }
 
     async fn exchange(
@@ -229,10 +229,10 @@ impl SettingsCheck for MetaWhatsApp {
         if numbers.iter().any(|n| n.id == self.phone_number_id) {
             Ok(())
         } else {
-            Err(SendError::Refused(format!(
+            Err(SendError::Refused(Refusal::other(format!(
                 "the phone number {} is not one of the business account {account}'s",
                 self.phone_number_id
-            )))
+            ))))
         }
     }
 }
@@ -364,7 +364,7 @@ fn create_body(template: &NewTemplate) -> Value {
 /// message it writes for a person when it has one, else its technical one,
 /// else the start of the body.
 fn refusal(status: StatusCode, body: &str) -> SendError {
-    let Ok(Refusal { error }) = serde_json::from_str::<Refusal>(body) else {
+    let Ok(ErrorAnswer { error }) = serde_json::from_str::<ErrorAnswer>(body) else {
         return plain(status, body);
     };
     let transient = error.code.is_some_and(|code| TRANSIENT.contains(&code));
@@ -380,7 +380,7 @@ fn refusal(status: StatusCode, body: &str) -> SendError {
 }
 
 #[derive(Deserialize)]
-struct Refusal {
+struct ErrorAnswer {
     error: RefusalBody,
 }
 

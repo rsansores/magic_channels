@@ -180,6 +180,26 @@ message sends with, the variables read from its body.
 | `Timeout`       | no answer in time — it may have been sent                  | no             |
 | `Unreachable`   | the provider could not be reached, or its answer read      | no             |
 
+A `Refused` carries a `Refusal`: what the provider said (`said`), and what
+it refused (`kind`) where the provider tells — `KeyUnknown`,
+`SenderNotVerified`, `AccountNotApproved`, or `Other` — so an application
+can word the refusal for a person instead of showing the provider's text.
+Zoho tells all three; Meta's and Mattermost's refusals are `Other`.
+
+```rust
+use magic_channels::{RefusalKind, SendError};
+
+fn for_a_person(err: &SendError) -> &'static str {
+    match err.refusal().map(|refusal| refusal.kind) {
+        Some(RefusalKind::SenderNotVerified) => "the sender is not verified",
+        Some(RefusalKind::AccountNotApproved) => "the account is not approved yet",
+        Some(RefusalKind::KeyUnknown) => "the key is not known",
+        Some(_) => "the provider refused the message",
+        None => "the message did not go",
+    }
+}
+```
+
 ## Receiving
 
 A provider tells how the messages sent fared, and brings the ones people
@@ -312,7 +332,8 @@ The rules every provider keeps, so a caller can swap one for another:
 
 1. **Classify every failure the same way.** `SendError::from_status` turns
    an answer that is not a 2xx into `Failed` (a 5xx, a 429: the message did
-   not go) or `Refused`. A timeout is `Timeout`, never `Failed`: the message
+   not go) or `Refused` (of `RefusalKind::Other`; `SendError::refused`
+   names a kind the provider's answer tells). A timeout is `Timeout`, never `Failed`: the message
    may be out.
 2. **Bound every request** with a timeout the caller can set
    (`DEFAULT_TIMEOUT` unless told).

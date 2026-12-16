@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0 — unreleased
+
+What a provider refused, told apart, so an application can word a refusal
+for a person instead of showing the provider's text. One change breaks a
+caller: what `SendError::Refused` carries. No failure is classified
+differently: what was refused is refused, what was transient is transient.
+
+- **Breaking:** `SendError::Refused` carries a `Refusal` instead of a
+  `String`: `said`, what the provider said (what the `String` was, and what
+  the error prints), and `kind`, a `RefusalKind` — `KeyUnknown`,
+  `SenderNotVerified`, `AccountNotApproved`, or `Other` when the provider
+  does not tell. A caller matching `Refused(said)` reads `refusal.said`; one
+  building it writes `Refusal::other(said)` or
+  `SendError::refused(kind, said)`.
+- `SendError::refusal` gives the `Refusal` of a refused send or check, and
+  `None` for any other error.
+- `zoho`: a refusal names its kind from the code in Zoho's details —
+  `SERR_157` a key Zoho does not know, `SM_111` a sender the agent has not
+  verified, `SM_128` an account not approved yet — on a send and on a
+  check. A sender Zoho has not verified is refused only by a send.
+- `meta` and `mattermost` refusals are `Other`.
+
 ## 0.3.0 — 2026-12-07
 
 Asking a provider whether it takes its settings, without sending. Every

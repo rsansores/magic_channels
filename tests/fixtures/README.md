@@ -60,3 +60,10 @@ sign the raw body.
 | `check_invalid_key.json` | captured from `POST /v1.1/email` and `/v1.1/whatsapp`, with an empty body and an invalid key, on both `api.zeptomail.com` and `cpaas.zoho.com`, 2026-12-07: the same body, with HTTP 401, from all four |
 | `check_missing_field.json` | assembled from ZeptoMail's [error codes](https://www.zoho.com/zeptomail/help/api/error-codes.html) (`TM_3201` / `GE_102`, a mandatory field missing), in the shape of the captured one; retrieved 2026-12-07. Not yet seen live with a valid key |
 | `check_sender_unverified.json` | the same page (`TM_4001` / `SM_111`, the sender's domain not verified), in the same shape. Whether Zoho checks the sender before the missing recipient is not known |
+
+### A send's refusals
+
+| File | Source |
+| --- | --- |
+| `send_sender_unverified.json` | the same page (`TM_4001` / `SM_111`), in the same shape, with the words Zoho answered a real send from an unverified sender with on 2026-12-15 («Sender address not verified», HTTP 401) |
+| `send_account_unapproved.json` | the same page (`TM_4001` / `SM_128`, an account not yet approved), in the same shape; its message is ours. Not yet seen live |
