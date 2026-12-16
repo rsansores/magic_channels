@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-12-16
 
 What a provider refused, told apart, so an application can word a refusal
 for a person instead of showing the provider's text. One change breaks a
