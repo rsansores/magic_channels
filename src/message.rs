@@ -320,6 +320,15 @@ pub fn escape_html(text: &str) -> String {
     out
 }
 
+/// Whether `text`, trimmed, starts or ends with a variable, as
+/// [`variables_of`] reads one: an unclosed `{{` or a stray `}}` is text.
+#[cfg(feature = "meta")]
+pub(crate) fn variable_at_edge(text: &str) -> bool {
+    let mut pieces = placeholders(text.trim()).peekable();
+    let first = pieces.peek().is_some_and(|p| p.variable().is_some());
+    first || pieces.last().is_some_and(|p| p.variable().is_some())
+}
+
 enum Piece<'a> {
     Text(&'a str),
     Variable(&'a str),

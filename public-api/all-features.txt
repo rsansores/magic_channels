@@ -135,14 +135,11 @@ pub mod magic_channels::testing
 pub magic_channels::testing::Call::Check
 pub magic_channels::testing::Call::Create
 pub magic_channels::testing::Call::List
-pub magic_channels::testing::Call::Send(magic_channels::testing::Channel)
 impl core::clone::Clone for magic_channels::testing::Call
 pub fn magic_channels::testing::Call::clone(&self) -> Self
 impl core::cmp::Eq for magic_channels::testing::Call
 impl core::cmp::PartialEq for magic_channels::testing::Call
 pub fn magic_channels::testing::Call::eq(&self, &Self) -> bool
-impl core::convert::From<magic_channels::testing::Channel> for magic_channels::testing::Call
-pub fn magic_channels::testing::Call::from(magic_channels::testing::Channel) -> Self
 impl core::fmt::Debug for magic_channels::testing::Call
 pub fn magic_channels::testing::Call::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for magic_channels::testing::Call
@@ -165,8 +162,6 @@ pub fn magic_channels::testing::Channel::clone(&self) -> Self
 impl core::cmp::Eq for magic_channels::testing::Channel
 impl core::cmp::PartialEq for magic_channels::testing::Channel
 pub fn magic_channels::testing::Channel::eq(&self, &Self) -> bool
-impl core::convert::From<magic_channels::testing::Channel> for magic_channels::testing::Call
-pub fn magic_channels::testing::Call::from(magic_channels::testing::Channel) -> Self
 impl core::fmt::Debug for magic_channels::testing::Channel
 pub fn magic_channels::testing::Channel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for magic_channels::testing::Channel
@@ -191,7 +186,8 @@ pub fn magic_channels::testing::Recorder::new() -> Self
 pub fn magic_channels::testing::Recorder::sent(&self) -> alloc::vec::Vec<magic_channels::testing::Sent>
 pub fn magic_channels::testing::Recorder::sent_on(&self, magic_channels::testing::Channel) -> alloc::vec::Vec<magic_channels::testing::Sent>
 pub fn magic_channels::testing::Recorder::templates(&self) -> alloc::vec::Vec<magic_channels::RemoteTemplate>
-pub fn magic_channels::testing::Recorder::when(&self, impl core::convert::Into<magic_channels::testing::Call>) -> magic_channels::testing::Script<'_>
+pub fn magic_channels::testing::Recorder::when(&self, magic_channels::testing::Channel) -> magic_channels::testing::SendScript<'_>
+pub fn magic_channels::testing::Recorder::when_asked(&self, magic_channels::testing::Call) -> magic_channels::testing::Script<'_>
 impl core::default::Default for magic_channels::testing::Recorder
 pub fn magic_channels::testing::Recorder::default() -> Self
 impl core::fmt::Debug for magic_channels::testing::Recorder
@@ -221,7 +217,6 @@ pub fn magic_channels::testing::Script<'_>::once(self) -> Self
 pub fn magic_channels::testing::Script<'_>::refuse(self, magic_channels::SendError)
 pub fn magic_channels::testing::Script<'_>::take(self)
 pub fn magic_channels::testing::Script<'_>::times(self, usize) -> Self
-pub fn magic_channels::testing::Script<'_>::to(self, impl core::convert::Into<alloc::string::String>) -> Self
 impl<'a> core::fmt::Debug for magic_channels::testing::Script<'a>
 pub fn magic_channels::testing::Script<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Freeze for magic_channels::testing::Script<'a>
@@ -231,6 +226,23 @@ impl<'a> core::marker::Unpin for magic_channels::testing::Script<'a>
 impl<'a> core::marker::UnsafeUnpin for magic_channels::testing::Script<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for magic_channels::testing::Script<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for magic_channels::testing::Script<'a>
+pub struct magic_channels::testing::SendScript<'a>(_)
+impl magic_channels::testing::SendScript<'_>
+pub fn magic_channels::testing::SendScript<'_>::hang(self)
+pub fn magic_channels::testing::SendScript<'_>::once(self) -> Self
+pub fn magic_channels::testing::SendScript<'_>::refuse(self, magic_channels::SendError)
+pub fn magic_channels::testing::SendScript<'_>::take(self)
+pub fn magic_channels::testing::SendScript<'_>::times(self, usize) -> Self
+pub fn magic_channels::testing::SendScript<'_>::to(self, impl core::convert::Into<alloc::string::String>) -> Self
+impl<'a> core::fmt::Debug for magic_channels::testing::SendScript<'a>
+pub fn magic_channels::testing::SendScript<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Freeze for magic_channels::testing::SendScript<'a>
+impl<'a> core::marker::Send for magic_channels::testing::SendScript<'a>
+impl<'a> core::marker::Sync for magic_channels::testing::SendScript<'a>
+impl<'a> core::marker::Unpin for magic_channels::testing::SendScript<'a>
+impl<'a> core::marker::UnsafeUnpin for magic_channels::testing::SendScript<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for magic_channels::testing::SendScript<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for magic_channels::testing::SendScript<'a>
 #[non_exhaustive] pub struct magic_channels::testing::Sent
 pub magic_channels::testing::Sent::channel: magic_channels::testing::Channel
 pub magic_channels::testing::Sent::message: magic_channels::Message

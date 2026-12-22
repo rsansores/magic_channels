@@ -293,10 +293,10 @@ The `testing` feature (for `[dev-dependencies]`) adds `testing::Recorder`:
 one provider that is every channel — a `Mailer`, a `WhatsApp`, a `Chat`, a
 `TemplateCatalog` and a `SettingsCheck` — handed to the application as any
 other. It takes every message and keeps it, by channel, until a test
-scripts otherwise with `when`: refuse with an error, or hang (never
-answer, as a provider the caller's timeout gives up on), for every call of
-a channel or of the catalogue or the check, for one recipient's messages
-only, or for the next few calls only. The newest script that answers a call
+scripts otherwise with `when` (a channel's sends) or `when_asked` (the
+catalogue, the check): refuse with an error, or hang (never answer, as a
+provider the caller's timeout gives up on), for every such call, for the
+next few only, or — a send's — for one recipient's messages only. The newest script that answers a call
 does.
 
 ```rust
@@ -312,7 +312,7 @@ async fn a_failed_mail_is_sent_again() {
         .once()
         .refuse(SendError::Failed("HTTP 503 Service Unavailable".into()));
     provider
-        .when(Call::Create)
+        .when_asked(Call::Create)
         .refuse(SendError::Refused(Refusal::other("no new templates")));
 
     let mailer: Arc<dyn Mailer> = provider.clone();

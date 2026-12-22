@@ -198,7 +198,7 @@ async fn a_hanging_provider_never_answers_and_the_callers_timeout_gives_up() {
     provider.when(Channel::Email).take();
     assert_eq!(Mailer::send(&provider, &message).await, Ok(()));
 
-    provider.when(Call::List).once().hang();
+    provider.when_asked(Call::List).once().hang();
     let listing = tokio::time::timeout(Duration::from_millis(50), provider.list()).await;
     assert!(listing.is_err());
     assert_eq!(provider.list().await, Ok(vec![]));
@@ -234,7 +234,7 @@ async fn it_lists_the_templates_it_holds_in_the_order_held() {
     provider.hold_only([]);
     assert_eq!(provider.list().await, Ok(vec![]));
 
-    provider.when(Call::List).refuse(SendError::Timeout);
+    provider.when_asked(Call::List).refuse(SendError::Timeout);
     assert_eq!(provider.list().await, Err(SendError::Timeout));
 }
 
@@ -265,7 +265,7 @@ async fn a_template_submitted_is_kept_and_held_pending() {
     assert_eq!(catalog.list().await.unwrap(), [created, second]);
 
     let refused = SendError::Refused(Refusal::other("no new templates"));
-    provider.when(Call::Create).refuse(refused.clone());
+    provider.when_asked(Call::Create).refuse(refused.clone());
     let third = NewTemplate::new("third", "en_US", "Hi.");
     assert_eq!(catalog.create(third).await, Err(refused));
     assert_eq!(provider.created().len(), 2, "a refused one is not kept");
@@ -278,7 +278,7 @@ async fn a_check_takes_the_settings_unless_scripted_and_every_one_is_counted() {
     let check: Arc<dyn SettingsCheck> = provider.clone();
     assert_eq!(check.check().await, Ok(()));
     let expired = SendError::Refused(Refusal::other("the access token has expired"));
-    provider.when(Call::Check).refuse(expired.clone());
+    provider.when_asked(Call::Check).refuse(expired.clone());
     assert_eq!(check.check().await, Err(expired));
     assert_eq!(provider.checks(), 2);
 }
@@ -298,6 +298,10 @@ async fn forgetting_clears_what_was_kept_and_keeps_the_scripts_and_templates() {
     assert!(provider.created().is_empty());
     assert_eq!(provider.checks(), 0);
     assert_eq!(provider.templates().len(), 2);
+    let again = NewTemplate::new("m", "en_US", "Hi.");
+    assert_eq!(provider.create(again).await.unwrap().id, "created-2");
+    let ids: Vec<_> = provider.templates().into_iter().map(|t| t.id).collect();
+    assert_eq!(ids, ["id-welcome", "created-1", "created-2"], "no id twice");
     let to = Message::new("+15550100", Body::text("Hi"));
     assert_eq!(
         WhatsApp::send(&provider, &to).await,

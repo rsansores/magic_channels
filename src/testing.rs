@@ -6,7 +6,8 @@
 //!
 //! A test hands the application an `Arc<Recorder>` wherever it holds an
 //! `Arc<dyn Mailer>` (or any other channel), scripts what the provider does
-//! with [`Recorder::when`], and reads what it was handed afterwards.
+//! with [`Recorder::when`] (a channel's sends) and [`Recorder::when_asked`]
+//! (the catalogue and the check), and reads what it was handed afterwards.
 //!
 //! ```
 //! use magic_channels::testing::{Channel, Recorder};
@@ -63,12 +64,11 @@ pub enum Channel {
     Chat,
 }
 
-/// What a [`Recorder`] is asked, which a script answers.
+/// What a [`Recorder`] is asked besides a send, which
+/// [`Recorder::when_asked`] scripts: none has a recipient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Call {
-    /// A message sent through the channel.
-    Send(Channel),
     /// [`TemplateCatalog::list`].
     List,
     /// [`TemplateCatalog::create`].
@@ -77,10 +77,11 @@ pub enum Call {
     Check,
 }
 
-impl From<Channel> for Call {
-    fn from(channel: Channel) -> Self {
-        Call::Send(channel)
-    }
+/// What a rule answers: a channel's sends, or another call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Send(Channel),
+    Asked(Call),
 }
 
 /// A message the recorder took, and the channel it took it through.
@@ -117,14 +118,15 @@ impl Sent {
 /// answers as scripted. Shared as an `Arc<Recorder>`, which is every
 /// channel's `Arc<dyn …>`.
 ///
-/// - A message sent is answered by the newest rule scripted for its channel
-///   and recipient ([`Recorder::when`]); without one it is taken, and kept
-///   in [`sent`](Recorder::sent).
+/// - A message sent is answered by the newest script for its channel and
+///   recipient ([`Recorder::when`]); without one it is taken, and kept in
+///   [`sent`](Recorder::sent). The catalogue and the check are scripted with
+///   [`Recorder::when_asked`].
 /// - [`list`](TemplateCatalog::list) gives the templates the recorder holds
 ///   ([`hold`](Recorder::hold)); [`create`](TemplateCatalog::create) keeps
 ///   the template submitted ([`created`](Recorder::created)) and holds it as
 ///   Meta lists one it has not approved yet — `PENDING`, its id
-///   `created-<n>`, the n-th taken.
+///   `created-<n>`, the n-th taken since the recorder was made.
 /// - [`check`](SettingsCheck::check) takes the settings;
 ///   [`checks`](Recorder::checks) counts every check asked, answered or not.
 #[derive(Debug, Default)]
@@ -138,12 +140,25 @@ struct State {
     sent: Vec<Sent>,
     templates: Vec<RemoteTemplate>,
     created: Vec<NewTemplate>,
+    /// How many templates were ever created: what an id is numbered by,
+    /// which [`Recorder::forget`] does not reset.
+    ids: usize,
     checks: usize,
+}
+
+impl State {
+    /// Holds `template` after every other, in place of one of the same name
+    /// and language.
+    fn hold(&mut self, template: RemoteTemplate) {
+        self.templates
+            .retain(|t| t.name != template.name || t.language != template.language);
+        self.templates.push(template);
+    }
 }
 
 #[derive(Debug)]
 struct Rule {
-    call: Call,
+    key: Key,
     to: Option<String>,
     /// How many calls it still answers; `None`, every one.
     left: Option<usize>,
@@ -158,8 +173,8 @@ enum Answer {
 }
 
 impl Rule {
-    fn answers(&self, call: Call, to: Option<&str>) -> bool {
-        self.call == call && self.to.as_deref().is_none_or(|own| Some(own) == to)
+    fn answers(&self, key: Key, to: Option<&str>) -> bool {
+        self.key == key && self.to.as_deref().is_none_or(|own| Some(own) == to)
     }
 }
 
@@ -174,17 +189,34 @@ impl Recorder {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Scripts how the recorder answers `call` — a [`Channel`]'s sends, or
-    /// a [`Call`] of the catalogue or the check — from now on: what the
-    /// script ends with ([`Script::take`], [`Script::refuse`],
-    /// [`Script::hang`]) answers every such call, or only those to a
-    /// recipient ([`Script::to`]), or only the next few
-    /// ([`Script::times`]). The newest script that answers a call does; one
-    /// whose calls are spent answers no more.
-    pub fn when(&self, call: impl Into<Call>) -> Script<'_> {
+    /// Scripts how the recorder answers the sends of `channel` from now on:
+    /// what the script ends with ([`SendScript::take`],
+    /// [`SendScript::refuse`], [`SendScript::hang`]) answers every send, or
+    /// only those to a recipient ([`SendScript::to`]), or only the next few
+    /// ([`SendScript::times`]). The newest script that answers a call does;
+    /// one whose calls are spent answers no more.
+    pub fn when(&self, channel: Channel) -> SendScript<'_> {
+        SendScript(self.script(Key::Send(channel)))
+    }
+
+    /// Scripts how the recorder answers `call` — the catalogue's listing or
+    /// creation, or the check — from now on, as [`when`](Recorder::when)
+    /// does a send's; none has a recipient to narrow it to.
+    ///
+    /// ```compile_fail
+    /// use magic_channels::testing::{Call, Recorder};
+    /// use magic_channels::SendError;
+    ///
+    /// Recorder::new().when_asked(Call::Check).to("ana@example.com").refuse(SendError::Timeout);
+    /// ```
+    pub fn when_asked(&self, call: Call) -> Script<'_> {
+        self.script(Key::Asked(call))
+    }
+
+    fn script(&self, key: Key) -> Script<'_> {
         Script {
             recorder: self,
-            call: call.into(),
+            key,
             to: None,
             times: None,
         }
@@ -193,20 +225,15 @@ impl Recorder {
     /// Holds `template`, as [`list`](TemplateCatalog::list) gives it: after
     /// every template held, in place of one of the same name and language.
     pub fn hold(&self, template: RemoteTemplate) {
-        let mut state = self.state();
-        state
-            .templates
-            .retain(|t| t.name != template.name || t.language != template.language);
-        state.templates.push(template);
+        self.state().hold(template);
     }
 
-    /// Holds `templates` and no other: a provider that dropped those it no
-    /// longer lists.
+    /// Holds `templates` and no other, at once: a provider that dropped
+    /// those it no longer lists.
     pub fn hold_only(&self, templates: impl IntoIterator<Item = RemoteTemplate>) {
         let mut state = self.state();
         state.templates.clear();
-        drop(state);
-        templates.into_iter().for_each(|t| self.hold(t));
+        templates.into_iter().for_each(|t| state.hold(t));
     }
 
     /// The templates the recorder holds, in the order it lists them.
@@ -250,11 +277,11 @@ impl Recorder {
         state.checks = 0;
     }
 
-    /// The answer of the newest rule that answers `call`, spending it; a
+    /// The answer of the newest rule that answers `key`, spending it; a
     /// take without one.
-    fn answer(&self, call: Call, to: Option<&str>) -> Answer {
+    fn answer(&self, key: Key, to: Option<&str>) -> Answer {
         let mut state = self.state();
-        let Some(at) = state.rules.iter().rposition(|r| r.answers(call, to)) else {
+        let Some(at) = state.rules.iter().rposition(|r| r.answers(key, to)) else {
             return Answer::Take;
         };
         let rule = &mut state.rules[at];
@@ -268,14 +295,14 @@ impl Recorder {
         answer
     }
 
-    /// Answers `call`; `taken` is what a take does.
+    /// Answers `key`; `taken` is what a take does.
     async fn answered<T>(
         &self,
-        call: Call,
+        key: Key,
         to: Option<&str>,
         taken: impl FnOnce(&mut State) -> T,
     ) -> Result<T, SendError> {
-        match self.answer(call, to) {
+        match self.answer(key, to) {
             Answer::Take => Ok(taken(&mut self.state())),
             Answer::Refuse(error) => Err(error),
             Answer::Hang => std::future::pending().await,
@@ -283,7 +310,7 @@ impl Recorder {
     }
 
     async fn take(&self, channel: Channel, message: &Message) -> Result<(), SendError> {
-        self.answered(Call::Send(channel), Some(message.to.as_str()), |state| {
+        self.answered(Key::Send(channel), Some(message.to.as_str()), |state| {
             state.sent.push(Sent {
                 channel,
                 message: message.clone(),
@@ -293,24 +320,61 @@ impl Recorder {
     }
 }
 
-/// How a [`Recorder`] answers a call, being scripted: it ends with what it
-/// answers. Made by [`Recorder::when`]; a script not ended scripts nothing.
+/// How a [`Recorder`] answers a channel's sends, being scripted: it ends
+/// with what it answers. Made by [`Recorder::when`]; a script not ended
+/// scripts nothing.
+#[derive(Debug)]
+#[must_use = "a script answers nothing until it ends with take, refuse or hang"]
+pub struct SendScript<'a>(Script<'a>);
+
+impl SendScript<'_> {
+    /// Only messages to `recipient`, as the message names them.
+    pub fn to(mut self, recipient: impl Into<String>) -> Self {
+        self.0.to = Some(recipient.into());
+        self
+    }
+
+    /// Only the next `n` sends it answers: none, for `0`.
+    pub fn times(self, n: usize) -> Self {
+        Self(self.0.times(n))
+    }
+
+    /// Only the next send it answers.
+    pub fn once(self) -> Self {
+        self.times(1)
+    }
+
+    /// Takes each send, as the recorder does unscripted: what undoes an
+    /// earlier script.
+    pub fn take(self) {
+        self.0.take();
+    }
+
+    /// Answers each send with `error`; the message is not kept.
+    pub fn refuse(self, error: SendError) {
+        self.0.refuse(error);
+    }
+
+    /// Never answers: a provider that does not answer in time, which the
+    /// caller's timeout gives up on.
+    pub fn hang(self) {
+        self.0.hang();
+    }
+}
+
+/// How a [`Recorder`] answers a [`Call`], being scripted: it ends with what
+/// it answers. Made by [`Recorder::when_asked`]; a script not ended scripts
+/// nothing.
 #[derive(Debug)]
 #[must_use = "a script answers nothing until it ends with take, refuse or hang"]
 pub struct Script<'a> {
     recorder: &'a Recorder,
-    call: Call,
+    key: Key,
     to: Option<String>,
     times: Option<usize>,
 }
 
 impl Script<'_> {
-    /// Only messages to `recipient`, as the message names them.
-    pub fn to(mut self, recipient: impl Into<String>) -> Self {
-        self.to = Some(recipient.into());
-        self
-    }
-
     /// Only the next `n` calls it answers: none, for `0`.
     pub fn times(mut self, n: usize) -> Self {
         self.times = Some(n);
@@ -344,7 +408,7 @@ impl Script<'_> {
             return;
         }
         self.recorder.state().rules.push(Rule {
-            call: self.call,
+            key: self.key,
             to: self.to,
             left: self.times,
             answer,
@@ -376,27 +440,29 @@ impl Chat for Recorder {
 #[async_trait]
 impl TemplateCatalog for Recorder {
     async fn list(&self) -> Result<Vec<RemoteTemplate>, SendError> {
-        self.answered(Call::List, None, |state| state.templates.clone())
-            .await
+        self.answered(Key::Asked(Call::List), None, |state| {
+            state.templates.clone()
+        })
+        .await
     }
 
     async fn create(&self, template: NewTemplate) -> Result<RemoteTemplate, SendError> {
-        let created = self
-            .answered(Call::Create, None, |state| {
-                state.created.push(template.clone());
-                RemoteTemplate {
-                    id: format!("created-{}", state.created.len()),
-                    name: template.name.clone(),
-                    language: template.language.clone(),
-                    status: "PENDING".into(),
-                    category: Some(template.category.word().into()),
-                    body: template.body.clone(),
-                    rejected_reason: None,
-                }
-            })
-            .await?;
-        self.hold(created.clone());
-        Ok(created)
+        self.answered(Key::Asked(Call::Create), None, |state| {
+            state.ids += 1;
+            let created = RemoteTemplate {
+                id: format!("created-{}", state.ids),
+                name: template.name.clone(),
+                language: template.language.clone(),
+                status: "PENDING".into(),
+                category: Some(template.category.word().into()),
+                body: template.body.clone(),
+                rejected_reason: None,
+            };
+            state.created.push(template);
+            state.hold(created.clone());
+            created
+        })
+        .await
     }
 }
 
@@ -404,6 +470,6 @@ impl TemplateCatalog for Recorder {
 impl SettingsCheck for Recorder {
     async fn check(&self) -> Result<(), SendError> {
         self.state().checks += 1;
-        self.answered(Call::Check, None, |_| ()).await
+        self.answered(Key::Asked(Call::Check), None, |_| ()).await
     }
 }

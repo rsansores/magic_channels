@@ -34,6 +34,7 @@ pub use webhook::{MetaWebhook, MetaWebhookBuilder, SIGNATURE_HEADER};
 use crate::http::{
     answered, base_url, client, exchange, plain, refused_as, required, start_of, transport, Secret,
 };
+use crate::message::variable_at_edge;
 use crate::{
     Content, Message, NewTemplate, RefusalKind, RemoteTemplate, SendError, SettingsCheck, Template,
     TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
@@ -83,7 +84,8 @@ pub enum TemplateRule {
     /// underscores.
     #[error("Meta takes a template name of 1 to 512 lowercase letters, digits and underscores")]
     Name,
-    /// Its body, trimmed, starts or ends with a variable.
+    /// Its body, trimmed, starts or ends with a variable, as
+    /// [`variables_of`](crate::variables_of) reads one.
     #[error("Meta takes no variable at the start or the end of a template's body")]
     VariableAtEdge,
 }
@@ -114,8 +116,7 @@ pub fn check_template(template: &NewTemplate) -> Result<(), TemplateRule> {
     if !name_fits {
         return Err(TemplateRule::Name);
     }
-    let body = template.body.trim();
-    if body.starts_with("{{") || body.ends_with("}}") {
+    if variable_at_edge(&template.body) {
         return Err(TemplateRule::VariableAtEdge);
     }
     Ok(())
@@ -700,6 +701,9 @@ mod tests {
             "{ x }",
             "}} first",
             "last {{",
+            "{{ not closed, then text.",
+            "Total 5}}",
+            "Order {{id}}}",
         ] {
             assert_eq!(check_template(&new("notice", body)), Ok(()), "{body}");
         }
@@ -709,6 +713,7 @@ mod tests {
             "  {{notice}} pending",
             "Notice: {{date}}\n",
             "{{1}}",
+            "{{a}}{{b}}",
         ] {
             assert_eq!(
                 check_template(&new("notice", body)),
