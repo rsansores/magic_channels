@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 — unreleased
+## 0.4.1 — 2026-12-22
 
 What an application wrote around the crate to test its sending, to refuse
 with a reason, and to meet Meta's rules, now in the crate. Every change to
