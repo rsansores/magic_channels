@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        features: ["", zoho, meta, mattermost]
+        features: ["", zoho, meta, mattermost, testing]
     env:
       FEATURES: ${{ matrix.features }}
     steps:

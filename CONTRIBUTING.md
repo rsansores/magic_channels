@@ -21,7 +21,7 @@ tests with each alone and with none — something one provider uses and
 another does not is dead code under the other:
 
 ```sh
-for f in "" zoho meta mattermost; do
+for f in "" zoho meta mattermost testing; do
   cargo clippy --all-targets --no-default-features --features "$f" -- -D warnings
   cargo test --no-default-features --features "$f"
 done

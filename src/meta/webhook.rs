@@ -43,6 +43,7 @@ pub struct MetaWebhook {
     app_secret: Key,
     verify_token: Option<Key>,
     max_body: usize,
+    numbers: Numbers,
 }
 
 /// How a [`MetaWebhook`] is made.
@@ -50,12 +51,23 @@ pub struct MetaWebhookBuilder {
     app_secret: String,
     verify_token: Option<String>,
     max_body: usize,
+    numbers: Numbers,
+}
+
+/// How the webhook writes the phone numbers Meta gives as digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Numbers {
+    /// `+` and Meta's digits.
+    AsMetaWrites,
+    /// The same, but a Mexican mobile number without the `1` after `52`.
+    MexicoAsDialled,
 }
 
 impl fmt::Debug for MetaWebhookBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MetaWebhookBuilder")
             .field("max_body", &self.max_body)
+            .field("numbers", &self.numbers)
             .finish_non_exhaustive()
     }
 }
@@ -68,6 +80,7 @@ impl MetaWebhook {
             app_secret: app_secret.into(),
             verify_token: None,
             max_body: DEFAULT_MAX_BODY,
+            numbers: Numbers::AsMetaWrites,
         }
     }
 
@@ -139,6 +152,20 @@ impl MetaWebhookBuilder {
         self
     }
 
+    /// Writes Mexico's mobile numbers as Mexico dials them since 2019, `+52`
+    /// and their ten digits: WhatsApp still gives them with the `1` that once
+    /// marked a mobile after the country code, `5218112345678`, which the
+    /// webhook then writes `+528112345678` — in an inbound message's sender
+    /// and the number it reached, and in a delivery update's recipient. A
+    /// number of `+521` and any other count of digits is left as it is. Off
+    /// unless asked: the number with the `1` is the one WhatsApp knows the
+    /// person by, and an application matching senders to the numbers it
+    /// keeps, as people write them, asks for this.
+    pub fn mexico_as_dialled(mut self) -> Self {
+        self.numbers = Numbers::MexicoAsDialled;
+        self
+    }
+
     /// The webhook, or [`WebhookError::NotConfigured`] naming what it lacks.
     pub fn build(self) -> Result<MetaWebhook, WebhookError> {
         Ok(MetaWebhook {
@@ -148,6 +175,7 @@ impl MetaWebhookBuilder {
                 .map(|t| Key::new(&t, "the Meta webhook's verify token"))
                 .transpose()?,
             max_body: self.max_body,
+            numbers: self.numbers,
         })
     }
 }
@@ -169,7 +197,7 @@ impl DeliveryWebhook for MetaWebhook {
                     .statuses
                     .iter()
                     .filter_map(|status| Status::deserialize(status).ok())
-                    .filter_map(move |status| status.update(account.clone()))
+                    .filter_map(move |status| status.update(account.clone(), self.numbers))
             })
             .collect())
     }
@@ -192,7 +220,7 @@ impl InboundWebhook for MetaWebhook {
                     .messages
                     .iter()
                     .filter_map(|message| Incoming::deserialize(message).ok())
-                    .filter_map(move |message| message.inbound(&value))
+                    .filter_map(move |message| message.inbound(&value, self.numbers))
             })
             .collect())
     }
@@ -212,13 +240,19 @@ fn hex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// `number` in E.164 when it is a phone number's digits, as Meta writes
-/// them; anything else as it is.
-fn e164(number: &str) -> String {
-    if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
-        format!("+{number}")
-    } else {
-        number.to_string()
+impl Numbers {
+    /// `number` in E.164 when it is a phone number's digits, as Meta writes
+    /// them; anything else as it is.
+    fn e164(self, number: &str) -> String {
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            return number.to_string();
+        }
+        match number.strip_prefix("521") {
+            Some(rest) if self == Numbers::MexicoAsDialled && rest.len() == 10 => {
+                format!("+52{rest}")
+            }
+            _ => format!("+{number}"),
+        }
     }
 }
 
@@ -350,7 +384,7 @@ struct ErrorData {
 }
 
 impl Status {
-    fn update(self, account: Option<String>) -> Option<DeliveryUpdate> {
+    fn update(self, account: Option<String>, numbers: Numbers) -> Option<DeliveryUpdate> {
         let status = match self.status.as_deref()? {
             "sent" => DeliveryStatus::Sent,
             "delivered" => DeliveryStatus::Delivered,
@@ -364,7 +398,7 @@ impl Status {
             self.recipient_id.as_deref()
         }
         .or(self.recipient_user_id.as_deref())
-        .map(e164);
+        .map(|n| numbers.e164(n));
         let mut update = DeliveryUpdate::new(self.id?, status);
         update.reference = self.biz_opaque_callback_data;
         update.account = account;
@@ -449,7 +483,7 @@ struct Reply {
 }
 
 impl Incoming {
-    fn inbound(self, value: &ChangeValue) -> Option<InboundMessage> {
+    fn inbound(self, value: &ChangeValue, numbers: Numbers) -> Option<InboundMessage> {
         let from = self
             .from
             .clone()
@@ -477,12 +511,12 @@ impl Incoming {
             return None;
         }
         let metadata = value.metadata();
-        let mut message = InboundMessage::new(self.id?, e164(&from));
+        let mut message = InboundMessage::new(self.id?, numbers.e164(&from));
         message.name = value.name_of(&from);
         message.account = metadata.as_ref().and_then(|m| m.phone_number_id.clone());
         message.to = metadata
             .and_then(|m| m.display_phone_number)
-            .map(|n| e164(&n));
+            .map(|n| numbers.e164(&n));
         message.group = self.group_id;
         message.text = text;
         message.choice = choice;
@@ -608,6 +642,66 @@ mod tests {
         assert_eq!(inbound.len(), 1);
         assert_eq!(inbound[0].text.as_deref(), Some("hi"));
         assert_eq!(inbound[0].name.as_deref(), Some("Ana"));
+    }
+
+    #[test]
+    fn a_mexican_mobile_is_written_as_dialled_only_when_asked() {
+        let body = r#"{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{
+            "metadata":{"display_phone_number":"5215550783881","phone_number_id":"1065"},
+            "contacts":[{"wa_id":"5218112345678","profile":{"name":"Ana"}}],
+            "messages":[
+            {"id":"a","from":"5218112345678","type":"text","text":{"body":"hi"}},
+            {"id":"b","from":"528112345678","type":"text","text":{"body":"hi"}},
+            {"id":"c","from":"15550100","type":"text","text":{"body":"hi"}},
+            {"id":"d","from":"52181123456","type":"text","text":{"body":"hi"}},
+            {"id":"e","from":"52181123456789","type":"text","text":{"body":"hi"}},
+            {"id":"f","from_user_id":"MX.5211234567890","type":"text","text":{"body":"hi"}}],
+            "statuses":[{"id":"wamid.1","status":"read","recipient_id":"5218112345678"}]}}]}]}"#;
+        let signature = signed(body);
+        let request = WebhookRequest::new(body.as_bytes()).header(SIGNATURE_HEADER, &signature);
+        let as_meta = webhook();
+        let as_dialled = MetaWebhook::builder("app-secret")
+            .max_body(64 * 1024)
+            .mexico_as_dialled()
+            .build()
+            .unwrap();
+        let senders = |webhook: &MetaWebhook| -> Vec<String> {
+            let inbound = webhook.parse_inbound(&request).unwrap();
+            inbound.into_iter().map(|m| m.from).collect()
+        };
+        assert_eq!(
+            senders(&as_meta),
+            [
+                "+5218112345678",
+                "+528112345678",
+                "+15550100",
+                "+52181123456",
+                "+52181123456789",
+                "MX.5211234567890"
+            ]
+        );
+        assert_eq!(
+            senders(&as_dialled),
+            [
+                "+528112345678",
+                "+528112345678",
+                "+15550100",
+                "+52181123456",
+                "+52181123456789",
+                "MX.5211234567890"
+            ]
+        );
+        let first = &as_dialled.parse_inbound(&request).unwrap()[0];
+        assert_eq!(
+            first.name.as_deref(),
+            Some("Ana"),
+            "matched as Meta wrote it"
+        );
+        assert_eq!(first.to.as_deref(), Some("+525550783881"));
+        let update = &as_dialled.parse_status(&request).unwrap()[0];
+        assert_eq!(update.recipient.as_deref(), Some("+528112345678"));
+        let update = &as_meta.parse_status(&request).unwrap()[0];
+        assert_eq!(update.recipient.as_deref(), Some("+5218112345678"));
     }
 
     #[test]

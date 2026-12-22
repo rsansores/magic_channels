@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.4.1 — unreleased
+
+What an application wrote around the crate to test its sending, to refuse
+with a reason, and to meet Meta's rules, now in the crate. Every change is
+an addition; nothing a 0.4 caller names changed, and no failure is
+classified differently.
+
+- **`testing`**, a new feature: `testing::Recorder` is a `Mailer`, a
+  `WhatsApp`, a `Chat`, a `TemplateCatalog` and a `SettingsCheck` at once,
+  for an application's tests. It takes every message and keeps it
+  (`sent`, `sent_on`, each a `Sent`: the `Channel` and the `Message`, read
+  with `Sent::rendered` and `Sent::variable`), lists the templates it
+  `hold`s (`hold_only` for a provider that dropped the rest), keeps and
+  holds `PENDING` the templates submitted (`created`), and counts the
+  settings checks (`checks`); `forget` clears what it kept. `when` scripts
+  its answer to a `Call` — a `Channel`'s sends, `List`, `Create` or
+  `Check` — as a `Script`: `take`, `refuse` with a `SendError`, or `hang`
+  (never answer, for the caller's timeout to give up on), for one
+  recipient's messages (`to`) or the next few calls (`times`, `once`); the
+  newest script that answers a call does.
+- **`Refusing`**: every channel, the catalogue and the check, refusing with
+  the one `SendError` it is made with (`Refusing::because`) — a channel
+  whose settings could not give it a provider, refused with why, where
+  `Disabled` is always `NotConfigured`.
+- **`escape_html`**, public: how a body's HTML escapes a value, for a
+  caller writing HTML of its own around a body.
+- `meta`: `MetaWhatsApp`'s `create` refuses a template breaking Meta's
+  rules as `SendError::Invalid`, before asking Meta: a name not of 1 to 512
+  lowercase letters, digits and underscores, or a body starting or ending
+  with a variable. `meta::check_template` says which rule a template breaks
+  (`meta::TemplateRule`: `Name`, `VariableAtEdge`). Meta refused such a
+  template itself, as `Refused`; it is now `Invalid` and Meta is not asked
+  — neither is transient.
+- `meta`: `MetaWebhookBuilder::mexico_as_dialled` writes Mexican mobile
+  numbers, which WhatsApp gives as `521` and ten digits, as `+52` and the
+  ten, in an inbound message's sender and number and a delivery update's
+  recipient. Off unless asked.
+
 ## 0.4.0 — 2026-12-16
 
 What a provider refused, told apart, so an application can word a refusal

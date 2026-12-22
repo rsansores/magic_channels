@@ -34,6 +34,9 @@ zoho = ["dep:reqwest", "dep:serde_json", "dep:hmac", "dep:sha2", "dep:base64"]
 meta = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:hmac", "dep:sha2", "dep:subtle"]
 # Chat posts to a Mattermost channel.
 mattermost = ["dep:reqwest", "dep:serde_json"]
+# A provider of every channel for an application's tests, which keeps what
+# it is handed and answers as the test scripts it.
+testing = []
 
 [dev-dependencies]
 base64 = "0.22"

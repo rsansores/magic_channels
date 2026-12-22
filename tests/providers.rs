@@ -412,7 +412,7 @@ mod meta {
             .build()
             .unwrap();
         let created = catalog
-            .create(NewTemplate::new("bye", "en_US", "Bye {{name}}").example("name", "Ana"))
+            .create(NewTemplate::new("bye", "en_US", "Bye {{name}}.").example("name", "Ana"))
             .await
             .unwrap();
         assert_eq!(

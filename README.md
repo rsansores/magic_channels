@@ -32,14 +32,15 @@ provider is configuration, not code.
 | `zoho`       | `zoho::ZohoMail`, `zoho::ZohoWhatsApp`, `zoho::ZohoWebhook` | email (ZeptoMail or Zoho CPaaS), WhatsApp templates (Zoho CPaaS); delivery status |
 | `meta`       | `meta::MetaWhatsApp`, `meta::MetaWebhook`  | WhatsApp (Cloud API), and its `TemplateCatalog`; delivery status and inbound messages |
 | `mattermost` | `mattermost::Mattermost`                   | chat                                      |
+| `testing`    | `testing::Recorder`                        | every channel, for an application's tests: keeps what it is handed, answers as scripted |
 
 No feature is on by default. With none, the crate is the traits, the
-message, the templates' rendering and `Disabled` — enough to write a
-provider of your own.
+message, the templates' rendering, `Disabled` and `Refusing` — enough to
+write a provider of your own.
 
 ```toml
 [dependencies]
-magic_channels = { version = "0.2", features = ["zoho", "meta"] }
+magic_channels = { version = "0.4", features = ["zoho", "meta"] }
 ```
 
 ## Sending
@@ -96,7 +97,8 @@ async fn notify(
 ```
 
 A `Body` is rendered here: every `{{name}}` in its subject, text and HTML is
-replaced by the message's value of `name` (escaped, in the HTML). A
+replaced by the message's value of `name` (escaped, in the HTML, with
+`escape_html`, public for a caller writing HTML of its own around a body). A
 `Template` is the provider's: the message gives it the values of the
 variables it `uses`, and only those. `render`, `variables_of` and
 `Message::missing` are public for a caller that wants to check a template
@@ -108,7 +110,10 @@ must keep a literal `{{` — relayed from somewhere else — goes in as a value:
 
 `Disabled` implements every channel and refuses every send as
 `NotConfigured`: what a channel is when it is switched off, so a message is
-refused and kept rather than lost.
+refused and kept rather than lost. `Refusing::because(error)` refuses with
+an error of the caller's instead — a channel whose settings could not give
+it a provider, each message refused with why (a secret missing, a template
+gone).
 
 ### Checking settings
 
@@ -168,6 +173,13 @@ Each `RemoteTemplate` carries the provider's `status` of it (Meta's
 `APPROVED`, `PENDING`, `REJECTED`…), so a caller can offer only the
 approved ones; `RemoteTemplate::template` turns one into the `Template` a
 message sends with, the variables read from its body.
+
+Meta refuses a template whose name is not lowercase letters, digits and
+underscores (512 at most), or whose body starts or ends with a variable:
+`MetaWhatsApp`'s `create` refuses those as `Invalid` before asking Meta,
+and `meta::check_template` says which rule a template breaks
+(`TemplateRule::Name`, `TemplateRule::VariableAtEdge`), for an application
+that checks a template, and names the field at fault, before it keeps it.
 
 ### Errors
 
@@ -257,6 +269,11 @@ fn receive(
 }
 ```
 
+WhatsApp gives a Mexican mobile number with the `1` that once followed
+the country code (`+5218112345678`); `MetaWebhookBuilder::mexico_as_dialled`
+writes it as Mexico dials it now (`+528112345678`), for an application
+that matches senders to the numbers it keeps. It is off unless asked.
+
 Meta checks the URL before it posts to it: a `GET` with `hub.mode`,
 `hub.verify_token` and `hub.challenge`, which
 `MetaWebhook::verify_subscription` answers with the challenge when the
@@ -269,6 +286,50 @@ arrive out of order: the same update or message can come twice, and its id
 (and status) is what tells. A signature proves the request is the
 provider's, not that it is new — Zoho's does not even cover the time it
 carries.
+
+## Testing an application that sends
+
+The `testing` feature (for `[dev-dependencies]`) adds `testing::Recorder`:
+one provider that is every channel — a `Mailer`, a `WhatsApp`, a `Chat`, a
+`TemplateCatalog` and a `SettingsCheck` — handed to the application as any
+other. It takes every message and keeps it, by channel, until a test
+scripts otherwise with `when`: refuse with an error, or hang (never
+answer, as a provider the caller's timeout gives up on), for every call of
+a channel or of the catalogue or the check, for one recipient's messages
+only, or for the next few calls only. The newest script that answers a call
+does.
+
+```rust
+use magic_channels::testing::{Call, Channel, Recorder};
+use magic_channels::{Body, Mailer, Message, Refusal, SendError, TemplateCatalog};
+use std::sync::Arc;
+
+async fn a_failed_mail_is_sent_again() {
+    let provider = Arc::new(Recorder::new());
+    provider
+        .when(Channel::Email)
+        .to("ana@example.com")
+        .once()
+        .refuse(SendError::Failed("HTTP 503 Service Unavailable".into()));
+    provider
+        .when(Call::Create)
+        .refuse(SendError::Refused(Refusal::other("no new templates")));
+
+    let mailer: Arc<dyn Mailer> = provider.clone();
+    let hello = Message::new("ana@example.com", Body::text("Hi {{name}}").subject("Hi"))
+        .with("name", "Ana");
+    assert!(mailer.send(&hello).await.unwrap_err().is_transient());
+    mailer.send(&hello).await.unwrap();
+
+    let sent = provider.sent_on(Channel::Email);
+    assert_eq!(sent[0].rendered().unwrap().text, "Hi Ana");
+    assert!(provider.list().await.unwrap().is_empty());
+}
+```
+
+`hold` gives the catalogue templates to list; a template submitted is kept
+(`created`) and listed `PENDING`. `checks` counts the settings checks, and
+`forget` clears what was kept between two steps of a test.
 
 ## Adding a provider
 
