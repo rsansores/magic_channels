@@ -3,6 +3,10 @@
 //! bearer-authorised. The app's webhook, read by [`MetaWebhook`], tells how
 //! messages fared and brings the ones people send in.
 //!
+//! A template submitted for approval is refused before Meta is asked when it
+//! breaks one of Meta's rules [`check_template`] reads — its name, a variable
+//! at either end of its body — as [`SendError::Invalid`].
+//!
 //! A refusal whose error code is `190`, a token Meta does not know or that
 //! expired, is [`RefusalKind::KeyUnknown`]; any other is
 //! [`RefusalKind::Other`].
@@ -30,9 +34,10 @@ pub use webhook::{MetaWebhook, MetaWebhookBuilder, SIGNATURE_HEADER};
 use crate::http::{
     answered, base_url, client, exchange, plain, refused_as, required, start_of, transport, Secret,
 };
+use crate::message::variable_at_edge;
 use crate::{
-    Category, Content, Message, NewTemplate, RefusalKind, RemoteTemplate, SendError, SettingsCheck,
-    Template, TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
+    Content, Message, NewTemplate, RefusalKind, RemoteTemplate, SendError, SettingsCheck, Template,
+    TemplateCatalog, WhatsApp, DEFAULT_TIMEOUT,
 };
 use async_trait::async_trait;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
@@ -64,6 +69,58 @@ const TOKEN_REFUSED: i64 = 190;
 
 /// The longest `biz_opaque_callback_data` Meta keeps.
 const MOST_REFERENCE: usize = 512;
+
+/// The longest template name Meta takes.
+const MOST_NAME: usize = 512;
+
+/// A rule of Meta's a template submitted for approval breaks: what
+/// [`check_template`] finds, and what [`MetaWhatsApp`]'s
+/// [`create`](TemplateCatalog::create) refuses as [`SendError::Invalid`],
+/// in these words, before Meta is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+#[non_exhaustive]
+pub enum TemplateRule {
+    /// Its name is not 1 to 512 of lowercase ASCII letters, digits and
+    /// underscores.
+    #[error("Meta takes a template name of 1 to 512 lowercase letters, digits and underscores")]
+    Name,
+    /// Its body, trimmed, starts or ends with a variable, as
+    /// [`variables_of`](crate::variables_of) reads one.
+    #[error("Meta takes no variable at the start or the end of a template's body")]
+    VariableAtEdge,
+}
+
+/// The first of Meta's rules `template` breaks, its name's before its
+/// body's, or `Ok` when it breaks none of them: what an application asks
+/// before it keeps a template it will submit, to name the field at fault.
+/// Meta has rules this does not read (how many variables for how many
+/// words, a body's length); those it refuses itself.
+///
+/// ```
+/// use magic_channels::meta::{check_template, TemplateRule};
+/// use magic_channels::NewTemplate;
+///
+/// let ready = NewTemplate::new("order_ready", "en_US", "Order {{order}} is ready.");
+/// assert_eq!(check_template(&ready), Ok(()));
+/// let named = NewTemplate::new("Order ready", "en_US", "Order {{order}} is ready.");
+/// assert_eq!(check_template(&named), Err(TemplateRule::Name));
+/// let edge = NewTemplate::new("order_ready", "en_US", "Ready: {{order}}");
+/// assert_eq!(check_template(&edge), Err(TemplateRule::VariableAtEdge));
+/// ```
+pub fn check_template(template: &NewTemplate) -> Result<(), TemplateRule> {
+    let name = &template.name;
+    let name_fits = (1..=MOST_NAME).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if !name_fits {
+        return Err(TemplateRule::Name);
+    }
+    if variable_at_edge(&template.body) {
+        return Err(TemplateRule::VariableAtEdge);
+    }
+    Ok(())
+}
 
 /// WhatsApp through Meta's Cloud API: a [`WhatsApp`], and the
 /// [`TemplateCatalog`] of its business account when it is given one.
@@ -267,9 +324,11 @@ impl TemplateCatalog for MetaWhatsApp {
     }
 
     /// Submits `template`, with named variables, to the business account
-    /// for approval.
+    /// for approval; one that breaks a rule [`check_template`] reads is
+    /// [`SendError::Invalid`], and Meta is not asked.
     async fn create(&self, template: NewTemplate) -> Result<RemoteTemplate, SendError> {
         let url = format!("{}/{}/message_templates", self.graph_url, self.account()?);
+        check_template(&template).map_err(|rule| SendError::Invalid(rule.to_string()))?;
         let created: Created = self
             .exchange(self.http.post(url).json(&create_body(&template)))
             .await?
@@ -346,13 +405,6 @@ fn template_part(template: &Template, message: &Message) -> Result<Value, SendEr
     }))
 }
 
-fn category(category: Category) -> &'static str {
-    match category {
-        Category::Utility => "UTILITY",
-        Category::Marketing => "MARKETING",
-    }
-}
-
 fn create_body(template: &NewTemplate) -> Value {
     let mut body = json!({ "type": "BODY", "text": template.body });
     if !template.examples.is_empty() {
@@ -366,7 +418,7 @@ fn create_body(template: &NewTemplate) -> Value {
     json!({
         "name": template.name,
         "language": template.language,
-        "category": category(template.category),
+        "category": template.category.word(),
         "parameter_format": "NAMED",
         "components": [body],
     })
@@ -608,6 +660,98 @@ mod tests {
         assert!(matches!(
             refusal(StatusCode::BAD_GATEWAY, "<html>"),
             SendError::Failed(said) if said == "HTTP 502 Bad Gateway: <html>"
+        ));
+    }
+
+    fn new(name: &str, body: &str) -> NewTemplate {
+        NewTemplate::new(name, "en_US", body)
+    }
+
+    #[test]
+    fn a_name_is_lowercase_letters_digits_and_underscores_up_to_512() {
+        for name in ["notice", "subscription_notice", "order_2", "_", "9"] {
+            assert_eq!(check_template(&new(name, "Hi.")), Ok(()), "{name}");
+        }
+        assert_eq!(check_template(&new(&"a".repeat(512), "Hi.")), Ok(()));
+        for name in [
+            "",
+            "Notice",
+            "subscription notice",
+            " notice",
+            "notice-x",
+            "café",
+            "NOTICE",
+            &"a".repeat(513),
+        ] {
+            assert_eq!(
+                check_template(&new(name, "Hi.")),
+                Err(TemplateRule::Name),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_body_has_no_variable_at_either_end() {
+        for body in [
+            "Notice of {{notice}}.",
+            "Notice: {{date}} pending",
+            "Hi.",
+            "",
+            "{ x }",
+            "}} first",
+            "last {{",
+            "{{ not closed, then text.",
+            "Total 5}}",
+            "Order {{id}}}",
+        ] {
+            assert_eq!(check_template(&new("notice", body)), Ok(()), "{body}");
+        }
+        for body in [
+            "{{notice}} pending.",
+            "Notice: {{date}}",
+            "  {{notice}} pending",
+            "Notice: {{date}}\n",
+            "{{1}}",
+            "{{a}}{{b}}",
+        ] {
+            assert_eq!(
+                check_template(&new("notice", body)),
+                Err(TemplateRule::VariableAtEdge),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            check_template(&new("Notice", "{{notice}}")),
+            Err(TemplateRule::Name),
+            "the name first"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_template_breaking_a_rule_is_invalid_and_meta_is_not_asked() {
+        // Nothing listens on the port: asking Meta would be `Unreachable`.
+        let meta = MetaWhatsApp::builder("token", "1")
+            .business_account("2")
+            .graph_url("http://127.0.0.1:9")
+            .build()
+            .unwrap();
+        assert_eq!(
+            meta.create(new("Notice", "Notice of {{notice}}.")).await,
+            Err(SendError::Invalid(
+                "Meta takes a template name of 1 to 512 lowercase letters, digits and underscores"
+                    .into()
+            ))
+        );
+        assert_eq!(
+            meta.create(new("notice", "{{notice}} pending.")).await,
+            Err(SendError::Invalid(
+                "Meta takes no variable at the start or the end of a template's body".into()
+            ))
+        );
+        assert!(matches!(
+            meta.create(new("notice", "Notice of {{notice}}.")).await,
+            Err(SendError::Unreachable(_))
         ));
     }
 

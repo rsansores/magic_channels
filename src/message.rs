@@ -294,9 +294,20 @@ fn unfilled(missing: &[String]) -> SendError {
     SendError::Invalid(format!("no value for {}", names.join(", ")))
 }
 
-fn escape_html(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for c in value.chars() {
+/// `text` safe to place in HTML, as text or as an attribute's quoted value:
+/// `&`, `<`, `>`, `"` and `'` written as `&amp;`, `&lt;`, `&gt;`, `&quot;`
+/// and `&#39;`, everything else as it is. What [`Body::render`] escapes each
+/// value in a body's HTML with, for a caller writing HTML of its own around
+/// a body.
+///
+/// ```
+/// use magic_channels::escape_html;
+///
+/// assert_eq!(escape_html(r#"<b>Ana & "Bo"</b>"#), "&lt;b&gt;Ana &amp; &quot;Bo&quot;&lt;/b&gt;");
+/// ```
+pub fn escape_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
@@ -307,6 +318,15 @@ fn escape_html(value: &str) -> String {
         }
     }
     out
+}
+
+/// Whether `text`, trimmed, starts or ends with a variable, as
+/// [`variables_of`] reads one: an unclosed `{{` or a stray `}}` is text.
+#[cfg(feature = "meta")]
+pub(crate) fn variable_at_edge(text: &str) -> bool {
+    let mut pieces = placeholders(text.trim()).peekable();
+    let first = pieces.peek().is_some_and(|p| p.variable().is_some());
+    first || pieces.last().is_some_and(|p| p.variable().is_some())
 }
 
 enum Piece<'a> {
@@ -473,6 +493,15 @@ mod tests {
             .expect_err("missing values");
         assert_eq!(err, SendError::Invalid("no value for `a`, `b`".into()));
         assert!(!err.is_transient());
+    }
+
+    #[test]
+    fn escaping_writes_the_five_html_characters_and_keeps_the_rest() {
+        assert_eq!(escape_html("&<>\"'"), "&amp;&lt;&gt;&quot;&#39;");
+        assert_eq!(escape_html(""), "");
+        assert_eq!(escape_html("Acme <SA>"), "Acme &lt;SA&gt;");
+        assert_eq!(escape_html("año, 1 € y\nfin"), "año, 1 € y\nfin");
+        assert_eq!(escape_html("&amp;"), "&amp;amp;");
     }
 
     #[test]

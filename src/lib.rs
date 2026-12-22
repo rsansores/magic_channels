@@ -51,8 +51,8 @@
 //!
 //! # Features
 //!
-//! None is on by default; with none, the crate is the traits, the message
-//! and [`Disabled`].
+//! None is on by default; with none, the crate is the traits, the message,
+//! [`Disabled`] and [`Refusing`].
 //!
 //! - `zoho`: [`zoho::ZohoMail`] (email through ZeptoMail or Zoho CPaaS),
 //!   [`zoho::ZohoWhatsApp`] (WhatsApp templates through Zoho CPaaS), and
@@ -63,6 +63,10 @@
 //! - `mattermost`: [`mattermost::Mattermost`], posts in a channel.
 //!
 //! Each sender above is a [`SettingsCheck`] as well.
+//!
+//! - `testing`: [`testing::Recorder`], one provider of every channel that
+//!   keeps what it is handed and answers as a test scripts it, for the tests
+//!   of an application that sends.
 //!
 //! # Public dependencies
 //!
@@ -85,13 +89,15 @@ pub mod mattermost;
 pub mod meta;
 #[cfg(any(feature = "zoho", feature = "meta"))]
 mod signature;
+#[cfg(feature = "testing")]
+pub mod testing;
 #[cfg(feature = "zoho")]
 pub mod zoho;
 
 pub use async_trait::async_trait;
 pub use catalog::{Category, NewTemplate, RemoteTemplate, TemplateCatalog};
 pub use error::{Refusal, RefusalKind, SendError};
-pub use message::{render, variables_of, Body, Content, Message, Template, Variables};
+pub use message::{escape_html, render, variables_of, Body, Content, Message, Template, Variables};
 pub use webhook::{
     Attachment, AttachmentKind, DeliveryStatus, DeliveryUpdate, DeliveryWebhook, InboundMessage,
     InboundWebhook, WebhookError, WebhookRequest, DEFAULT_MAX_BODY,
@@ -191,6 +197,84 @@ impl SettingsCheck for Disabled {
     }
 }
 
+/// Every send, listing and check refuses with the one [`SendError`] it was
+/// made with: a channel whose settings could not give it a provider, so each
+/// message is refused with why — a secret missing, a template gone — where
+/// [`Disabled`] says only that the channel is off. Whether a caller asks
+/// again is the error's [`is_transient`](SendError::is_transient), as from
+/// any provider.
+///
+/// ```
+/// use magic_channels::{Body, Mailer, Message, Refusing, SendError};
+/// use std::sync::Arc;
+///
+/// # async fn run() {
+/// let mailer: Arc<dyn Mailer> = Arc::new(Refusing::because(SendError::NotConfigured(
+///     "the mail key is not set".into(),
+/// )));
+/// let err = mailer.send(&Message::new("ana@example.com", Body::text("Hi"))).await;
+/// assert_eq!(err, Err(SendError::NotConfigured("the mail key is not set".into())));
+/// # }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusing {
+    error: SendError,
+}
+
+impl Refusing {
+    /// A channel refusing everything with `error`.
+    pub fn because(error: SendError) -> Self {
+        Self { error }
+    }
+
+    /// The error it refuses with.
+    pub fn error(&self) -> &SendError {
+        &self.error
+    }
+
+    fn refuse<T>(&self) -> Result<T, SendError> {
+        Err(self.error.clone())
+    }
+}
+
+#[async_trait]
+impl Mailer for Refusing {
+    async fn send(&self, _: &Message) -> Result<(), SendError> {
+        self.refuse()
+    }
+}
+
+#[async_trait]
+impl WhatsApp for Refusing {
+    async fn send(&self, _: &Message) -> Result<(), SendError> {
+        self.refuse()
+    }
+}
+
+#[async_trait]
+impl Chat for Refusing {
+    async fn post(&self, _: &Message) -> Result<(), SendError> {
+        self.refuse()
+    }
+}
+
+#[async_trait]
+impl TemplateCatalog for Refusing {
+    async fn list(&self) -> Result<Vec<RemoteTemplate>, SendError> {
+        self.refuse()
+    }
+    async fn create(&self, _: NewTemplate) -> Result<RemoteTemplate, SendError> {
+        self.refuse()
+    }
+}
+
+#[async_trait]
+impl SettingsCheck for Refusing {
+    async fn check(&self) -> Result<(), SendError> {
+        self.refuse()
+    }
+}
+
 impl DeliveryWebhook for Disabled {
     fn parse_status(&self, _: &WebhookRequest<'_>) -> Result<Vec<DeliveryUpdate>, WebhookError> {
         Err(WebhookError::NotConfigured("delivery status".into()))
@@ -203,7 +287,13 @@ impl InboundWebhook for Disabled {
     }
 }
 
-#[cfg(all(doctest, feature = "zoho", feature = "meta", feature = "mattermost"))]
+#[cfg(all(
+    doctest,
+    feature = "zoho",
+    feature = "meta",
+    feature = "mattermost",
+    feature = "testing"
+))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
@@ -238,5 +328,34 @@ mod tests {
             inbound.parse_inbound(&WebhookRequest::new(b"{}")),
             Err(WebhookError::NotConfigured(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_refusing_channel_refuses_everything_with_its_error() {
+        let message = Message::new("someone", Body::text("hi"));
+        for error in [
+            SendError::NotConfigured("the WhatsApp template is gone".into()),
+            SendError::Failed("busy".into()),
+            SendError::refused(RefusalKind::KeyUnknown, "expired"),
+        ] {
+            let refusing = Refusing::because(error.clone());
+            assert_eq!(refusing.error(), &error);
+            let mailer: Arc<dyn Mailer> = Arc::new(refusing.clone());
+            let whatsapp: Arc<dyn WhatsApp> = Arc::new(refusing.clone());
+            let chat: Arc<dyn Chat> = Arc::new(refusing.clone());
+            let catalog: Arc<dyn TemplateCatalog> = Arc::new(refusing.clone());
+            let check: Arc<dyn SettingsCheck> = Arc::new(refusing);
+            assert_eq!(mailer.send(&message).await, Err(error.clone()));
+            assert_eq!(whatsapp.send(&message).await, Err(error.clone()));
+            assert_eq!(chat.post(&message).await, Err(error.clone()));
+            assert_eq!(catalog.list().await, Err(error.clone()));
+            let template = NewTemplate::new("n", "en_US", "b");
+            assert_eq!(catalog.create(template).await, Err(error.clone()));
+            assert_eq!(check.check().await, Err(error.clone()));
+            assert_eq!(
+                check.check().await.unwrap_err().is_transient(),
+                error.is_transient()
+            );
+        }
     }
 }

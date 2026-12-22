@@ -52,6 +52,18 @@ pub enum Category {
     Marketing,
 }
 
+impl Category {
+    /// The word providers write it with (`UTILITY`), as
+    /// [`RemoteTemplate::category`] carries it.
+    #[cfg(any(feature = "meta", feature = "testing"))]
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Category::Utility => "UTILITY",
+            Category::Marketing => "MARKETING",
+        }
+    }
+}
+
 /// A template to submit for approval: its body uses named variables, each
 /// given an example, as providers require.
 #[derive(Debug, Clone, PartialEq, Eq)]
