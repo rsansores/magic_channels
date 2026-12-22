@@ -296,8 +296,8 @@ other. It takes every message and keeps it, by channel, until a test
 scripts otherwise with `when` (a channel's sends) or `when_asked` (the
 catalogue, the check): refuse with an error, or hang (never answer, as a
 provider the caller's timeout gives up on), for every such call, for the
-next few only, or — a send's — for one recipient's messages only. The newest script that answers a call
-does.
+next few only, or — a send's — for one recipient's messages only. The
+newest script that answers a call does.
 
 ```rust
 use magic_channels::testing::{Call, Channel, Recorder};
